@@ -1,7 +1,7 @@
 /* SillyTavern Font Library — v1.7.2 */
 const EXT_KEY = 'kk_font_library_v1';
 // Keep in sync with manifest.json.
-const VERSION = '1.8.1';
+const VERSION = '1.8.2';
 const DB_NAME = 'kk-st-font-library';
 const STORE = 'fonts';
 const STYLE_ID = 'kk-font-library-applied';
@@ -78,13 +78,14 @@ function setUpdateBadge(visible) {
   if (badge) badge.hidden = !visible;
 }
 // Quiet check on load: the hint sits next to the update button, never a popup.
-async function checkForUpdates() {
+async function checkForUpdates(force = false) {
   if (updateBusy) return;
   try {
     const cached = sessionStorage.getItem(UPDATE_CACHE_KEY);
-    if (cached) {
+    if (!force && cached) {
       const { at, stale } = JSON.parse(cached);
-      if (Date.now() - at < 30 * 60 * 1000) { setUpdateBadge(Boolean(stale)); return; }
+      // 只缓存两分钟：刚推送完刷新一下页面就能看到「有新版本」，不用等半小时。
+      if (Date.now() - at < 2 * 60 * 1000) { setUpdateBadge(Boolean(stale)); return; }
     }
     const version = await extensionRequest('version', await extensionTarget());
     const stale = Boolean(version.currentCommitHash) && !version.isUpToDate;
@@ -934,6 +935,8 @@ function createUI() {
   renderList();
   byId('kkfl-version').textContent = 'v' + VERSION;
   setTimeout(checkForUpdates, 2000);
+  // 页面一直开着也定时复查：推送完不刷新，最多 5 分钟就会冒出「有新版本」。
+  setInterval(() => checkForUpdates(true), 5 * 60 * 1000);
   return true;
 }
 async function boot() {

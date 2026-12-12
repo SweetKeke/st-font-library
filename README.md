@@ -2,7 +2,7 @@
 
 在 SillyTavern 里收藏、预览并随时切换字体。支持在线 CSS 字体与本地字体文件，内置中 / 日 / 英 / 韩多语预览。
 
-![version](https://img.shields.io/badge/version-1.8.1-9b7bb8)
+![version](https://img.shields.io/badge/version-1.8.2-9b7bb8)
 ![platform](https://img.shields.io/badge/SillyTavern-extension-6c9a76)
 
 ---
@@ -112,6 +112,11 @@ https://github.com/SweetKeke/st-font-library
 浏览器缓存了旧脚本，Ctrl + F5 强刷一次。
 
 ## 更新日志
+
+### v1.8.2
+
+- 「有新版本」提示更及时：检查结果只缓存 2 分钟（原来 30 分钟），推送后刷新页面就能看到；
+- 页面一直开着时每 5 分钟自动复查一次，不用刷新也能等到提示。
 
 ### v1.8.1
 
