@@ -16,7 +16,7 @@ const KEY_BASE = 'kk_font_library_v1:';
 const STATE_KEY = 'kkfl_sync_state';
 const DB_NAME = 'kk-st-font-library';
 const STORE = 'fonts';
-const POLL_MS = 2500;
+const SAFETY_MS = 60 * 1000;
 
 const DEFAULTS = {
   entries: [],
@@ -385,11 +385,18 @@ async function main() {
   startWatcher();
 }
 
+let pushTimer = 0;
+
 function startWatcher() {
-  if (!started) {
-    started = true;
-    setInterval(tick, POLL_MS);
-  }
+  if (started) return;
+  started = true;
+  // 面板每次保存都会喊一声，这时才去写回；平时不开定时器。
+  document.addEventListener('kkfl:settings-changed', () => {
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(tick, 1200);
+  });
+  // 兜底：万一有改动没经过面板（比如别的脚本直接写 localStorage），一分钟才查一次。
+  setInterval(tick, SAFETY_MS);
 }
 
 let booted = false;

@@ -1,7 +1,7 @@
 /* SillyTavern Font Library — v1.7.2 */
 const EXT_KEY = 'kk_font_library_v1';
 // Keep in sync with manifest.json.
-const VERSION = '1.8.3';
+const VERSION = '1.8.4';
 const DB_NAME = 'kk-st-font-library';
 const STORE = 'fonts';
 const STYLE_ID = 'kk-font-library-applied';
@@ -935,8 +935,6 @@ function createUI() {
   renderList();
   byId('kkfl-version').textContent = 'v' + VERSION;
   setTimeout(checkForUpdates, 2000);
-  // 页面一直开着也定时复查：推送完不刷新，最多 5 分钟就会冒出「有新版本」。
-  setInterval(() => checkForUpdates(true), 5 * 60 * 1000);
   return true;
 }
 async function boot() {
@@ -968,7 +966,11 @@ async function boot() {
   if(!['zh-CN','ja','en','ko','all','custom'].includes(settings.previewLanguage)) settings.previewLanguage='zh-CN';
   if(typeof settings.customSample !== 'string') settings.customSample='';
   settings.pageSize = Math.max(1, Math.min(100, Math.round(Number(settings.pageSize) || 10)));
-  save = () => localStorage.setItem(storageKey, JSON.stringify(settings));
+  save = () => {
+    localStorage.setItem(storageKey, JSON.stringify(settings));
+    // 通知同步模块：收藏变了，该写回文件夹了（没有监听者时不会有任何开销）。
+    document.dispatchEvent(new CustomEvent('kkfl:settings-changed'));
+  };
   if (sharedPrefs) save();
   await apply().catch(e=>console.error('[Font Library]', e));
   // 跟随 data/default-user 文件夹同步收藏（实现见 sync.js）
