@@ -1,7 +1,7 @@
 /* SillyTavern Font Library — v1.7.2 */
 const EXT_KEY = 'kk_font_library_v1';
 // Keep in sync with manifest.json.
-const VERSION = '1.7.2';
+const VERSION = '1.8.0';
 const DB_NAME = 'kk-st-font-library';
 const STORE = 'fonts';
 const STYLE_ID = 'kk-font-library-applied';
@@ -968,6 +968,8 @@ async function boot() {
   save = () => localStorage.setItem(storageKey, JSON.stringify(settings));
   if (sharedPrefs) save();
   await apply().catch(e=>console.error('[Font Library]', e));
+  // 跟随 data/default-user 文件夹同步收藏（实现见 sync.js）
+  import('./sync.js').then(m=>m.startSync()).catch(e=>console.warn('[Font Library] 同步模块加载失败', e));
   if(createUI())return;
   const observer=new MutationObserver(()=>{if(createUI()) observer.disconnect();});
   observer.observe(document.body,{childList:true,subtree:true});

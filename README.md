@@ -2,7 +2,7 @@
 
 在 SillyTavern 里收藏、预览并随时切换字体。支持在线 CSS 字体与本地字体文件，内置中 / 日 / 英 / 韩多语预览。
 
-![version](https://img.shields.io/badge/version-1.4.0-9b7bb8)
+![version](https://img.shields.io/badge/version-1.8.0-9b7bb8)
 ![platform](https://img.shields.io/badge/SillyTavern-extension-6c9a76)
 
 ---
@@ -27,6 +27,7 @@
 | 应用范围 | 仅聊天正文 / 主要界面（跟随酒馆默认字）/ 全覆盖（强制所有元素） |
 | 收藏管理 | 选择、改名、删除、分页浏览 |
 | 备份迁移 | 导出 / 导入 JSON，本地字体文件一并打包 |
+| 随文件夹同步 | 收藏自动写入 `data/default-user/user/files`，打包 `default-user` 换电脑 / 手机即用 |
 
 ## 安装
 
@@ -78,6 +79,24 @@ https://github.com/SweetKeke/st-font-library
 - 本地字体会以 Base64 一并打包，文件约为原字体的 1.37 倍；
 - 在新环境用 **导入收藏** 恢复，重复条目会自动跳过（不会重复添加）。
 
+### 随文件夹同步（v1.8.0）
+
+上面的数据都在浏览器里，打包 `default-user` 是带不走的。v1.8.0 起插件会自动往
+`data/default-user/user/files/` 里多存一份：
+
+| 文件 | 内容 |
+| --- | --- |
+| `fontlib_index.json` | 收藏清单：在线字体记链接，本地字体记文件名 |
+| `fontlib_<id>.woff2` | 本地字体文件本体 |
+
+两个文件都在 `default-user` 里，所以打包这个文件夹时会跟着走：
+
+- **打开酒馆**：读清单，比本机记得的新就用它覆盖本机收藏，并下载缺的字体文件；
+- **改了收藏**：约 2.5 秒内把清单与新增的字体文件写回文件夹，删掉不再引用的文件；
+- **拿到旧备份**：保留本机多出来的条目并重新写回，不会把刚加的字体冲掉。
+
+写入走酒馆自带的 `/api/files` 接口，不需要服务端插件。在线字体只存链接，目标设备仍需能访问对应 CDN。
+
 ## 常见问题
 
 **字体加了但没变化？**
@@ -93,6 +112,13 @@ https://github.com/SweetKeke/st-font-library
 浏览器缓存了旧脚本，Ctrl + F5 强刷一次。
 
 ## 更新日志
+
+### v1.8.0
+
+- 新增 **随文件夹同步**：收藏与本地字体文件自动写入 `data/default-user/user/files`，
+  打包 `default-user` 在电脑与手机之间往返时无需再手动导出 / 导入；
+- 写入走酒馆自带的 `/api/files` 接口，不依赖服务端插件；
+- 文件夹里的清单比本机旧时保留本机独有的收藏，不会丢字体。
 
 ### v1.4.0
 
