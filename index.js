@@ -1,7 +1,7 @@
 /* SillyTavern Font Library — v1.7.2 */
 const EXT_KEY = 'kk_font_library_v1';
 // Keep in sync with manifest.json.
-const VERSION = '1.8.2';
+const VERSION = '1.8.3';
 const DB_NAME = 'kk-st-font-library';
 const STORE = 'fonts';
 const STYLE_ID = 'kk-font-library-applied';
@@ -823,7 +823,7 @@ function createUI() {
       const result = await extensionRequest('update', target, 120000, updateAbort);
       if (result.isUpToDate) {
         setUpdateBadge(false);
-        sessionStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify({ at: Date.now(), stale: false }));
+        sessionStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify({ at: 0, stale: false }));
         info('字体库已经是最新版本。');
         return;
       }
