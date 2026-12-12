@@ -382,6 +382,9 @@ async function main() {
     }
   }
 
+  // 旧清单没有 size 字段（1.8.1 之前写的），里面可能是被截断的字体文件，重传一次。
+  if ((index.entries || []).some(entry => entry.type === 'local' && !entry.size)) await push();
+
   startWatcher();
 }
 
