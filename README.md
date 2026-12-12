@@ -2,7 +2,7 @@
 
 在 SillyTavern 里收藏、预览并随时切换字体。支持在线 CSS 字体与本地字体文件，内置中 / 日 / 英 / 韩多语预览。
 
-![version](https://img.shields.io/badge/version-1.8.0-9b7bb8)
+![version](https://img.shields.io/badge/version-1.8.1-9b7bb8)
 ![platform](https://img.shields.io/badge/SillyTavern-extension-6c9a76)
 
 ---
@@ -112,6 +112,12 @@ https://github.com/SweetKeke/st-font-library
 浏览器缓存了旧脚本，Ctrl + F5 强刷一次。
 
 ## 更新日志
+
+### v1.8.1
+
+- 修复：本地字体文件超过 32 KB 时只上传了第一段，存进文件夹的字体是坏的。
+  原因是 base64 分段长度不是 3 的倍数，拼接后出现多余的 `=`；
+- 清单里增加 `size` 字段，大小对不上会自动重传（升级后第一次会自动修正已有文件）。
 
 ### v1.8.0
 

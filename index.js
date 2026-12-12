@@ -1,7 +1,7 @@
 /* SillyTavern Font Library — v1.7.2 */
 const EXT_KEY = 'kk_font_library_v1';
 // Keep in sync with manifest.json.
-const VERSION = '1.8.0';
+const VERSION = '1.8.1';
 const DB_NAME = 'kk-st-font-library';
 const STORE = 'fonts';
 const STYLE_ID = 'kk-font-library-applied';

@@ -1,4 +1,4 @@
-/* 字体收藏夹 · 随文件夹同步  v1.8.0
+/* 字体收藏夹 · 随文件夹同步  v1.8.1
  *
  * 把收藏同时存在两个地方：
  *   1) 浏览器（字体收藏夹自己那套 localStorage + IndexedDB）
@@ -58,7 +58,9 @@ function jsonHeaders() {
 
 function bytesToBase64(bytes) {
   let out = '';
-  const chunk = 0x8000;
+  // 每段必须是 3 的倍数：否则每段末尾都会被补上 '=', 拼起来以后服务端只解到第一个 '='
+  // （之前用 0x8000 就踩了这个坑，5.8 MB 的字体只存进去 32 KB）。
+  const chunk = 32766;
   for (let i = 0; i < bytes.length; i += chunk) {
     out += btoa(String.fromCharCode.apply(null, bytes.subarray(i, i + chunk)));
   }
@@ -258,7 +260,7 @@ async function applyIndex(index, mergeLocal) {
     if (!entry.file || entry.type !== 'local') continue;
     try {
       const existing = await dbGet(entry.id);
-      if (existing) continue;
+      if (existing && (!entry.size || existing.size === entry.size)) continue;
       if (await downloadFont(entry.file, entry.id)) fonts += 1;
     } catch (error) {
       log('字体文件下载失败：' + entry.name, error);
@@ -288,6 +290,8 @@ async function push() {
     for (const entry of settings.entries) {
       if (entry.type === 'local') {
         const file = FILE_PREFIX + entry.id + '.' + fileExt(entry.filename);
+        const blob = await dbGet(entry.id).catch(() => null);
+        const size = blob ? blob.size : 0;
         entries.push({
           id: entry.id,
           type: 'local',
@@ -296,11 +300,12 @@ async function push() {
           variable: Boolean(entry.variable),
           fileWeight: entry.fileWeight || 400,
           file,
+          ...(size ? { size } : {}),
         });
         files.push(file);
-        const already = lastIndex && (lastIndex.entries || []).some(old => old.id === entry.id && old.file === file);
-        if (!already) {
-          const blob = await dbGet(entry.id).catch(() => null);
+        // 旧清单没有 size 字段，或者本地文件大小变了（比如上次只存进去半截），就重传。
+        const old = lastIndex && (lastIndex.entries || []).find(item => item.id === entry.id && item.file === file);
+        if (!old || old.size !== size) {
           if (blob) await uploadFile(file, await blobToBase64(blob));
           else log('本地字体文件不在浏览器里，跳过：' + entry.name);
         }
