@@ -1,7 +1,7 @@
-/* SillyTavern Font Library — v1.7.2 */
+/* SillyTavern Font Library */
 const EXT_KEY = 'kk_font_library_v1';
 // Keep in sync with manifest.json.
-const VERSION = '1.8.5';
+const VERSION = '1.8.6';
 const DB_NAME = 'kk-st-font-library';
 const STORE = 'fonts';
 const STYLE_ID = 'kk-font-library-applied';
@@ -322,9 +322,9 @@ function updateWeightScopeNote() {
   const mode = settings.weightScope;
   el.classList.toggle('warn', mode === 'global');
   el.textContent = mode === 'global'
-    ? '描边模拟会覆盖全站文字，可能明显增加渲染开销；卡的话切回「聊天正文」。'
+    ? '字重应用到界面和聊天正文。单字重字体模拟描边时，若出现卡顿可切回「聊天正文」。'
     : mode === 'chat'
-      ? '只在聊天正文描边，开销较小。'
+      ? '松开滑块后，只调整聊天正文字重。'
       : '不应用字重，没有额外渲染开销。';
 }
 function updateScopeNote() {
@@ -373,19 +373,16 @@ function injectCSS(family) {
   if (settings.scope !== 'chat') {
     rules += `\n:root, body { --mainFontFamily: ${familyList} !important; }`;
   }
-  if (settings.weightScope === 'global') {
-    // Same treatment as the chat body, but on every element the font covers.
+  if (settings.weightScope === 'chat' || settings.weightScope === 'global') {
+    // SillyTavern sets .mes_text to 500, overriding inherited and layered weights.
+    // Target the container only so strong text and headings keep their own weights.
+    const weightTargets = ['#chat .mes_text'];
+    if (settings.weightScope === 'global') weightTargets.unshift(`body${excluded}`);
     const weightRules = [`font-weight: ${weight} !important;`];
     if (stroke) weightRules.push(`-webkit-text-stroke-width: ${stroke}em;`);
     if (stroke) weightRules.push('text-shadow: none !important;');
     if (alpha < 100) weightRules.push(`-webkit-text-fill-color: color-mix(in srgb, currentColor ${alpha}%, transparent);`);
-    rules += '\n' + cssSelectors('global').map(s => `${s}${excluded} { ${weightRules.join(' ')} }`).join('\n');
-  } else if (settings.weightScope === 'chat') {
-    let bodyStyle = `font-weight: ${weight};`;
-    if (stroke) bodyStyle += ` -webkit-text-stroke-width: ${stroke}em;`;
-    if (stroke) bodyStyle += ' text-shadow: none !important;';
-    if (alpha < 100) bodyStyle += ` -webkit-text-fill-color: color-mix(in srgb, currentColor ${alpha}%, transparent);`;
-    rules += `\n@layer kkflDefaults { :where(#chat .mes_text) { ${bodyStyle} } }`;
+    rules += `\n${weightTargets.join(', ')} { ${weightRules.join(' ')} }`;
   }
   // The panel inherits stroke/fill from <body> in global mode; keep its own text crisp.
   rules += `\n#${PANEL_ID} { -webkit-text-stroke-width: 0; -webkit-text-fill-color: currentColor; }`;

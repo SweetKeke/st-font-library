@@ -2,7 +2,7 @@
 
 在 SillyTavern 里收藏、预览并随时切换字体。支持在线 CSS 字体与本地字体文件，内置中 / 日 / 英 / 韩多语预览。
 
-![version](https://img.shields.io/badge/version-1.8.5-9b7bb8)
+![version](https://img.shields.io/badge/version-1.8.6-9b7bb8)
 ![platform](https://img.shields.io/badge/SillyTavern-extension-6c9a76)
 
 ---
@@ -112,6 +112,10 @@ https://github.com/SweetKeke/st-font-library
 浏览器缓存了旧脚本，Ctrl + F5 强刷一次。
 
 ## 更新日志
+
+### v1.8.6
+
+- 修复思源黑体等字体在预览中能调节字重、聊天正文却保持默认粗细的问题。「聊天正文」和「整个界面（全局）」现在都会在松开滑块后直接设置正文字重，保留标题和加粗文字的独立样式。
 
 ### v1.8.5
 
