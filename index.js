@@ -470,7 +470,7 @@ async function loadFallback(item, token) {
 
 async function apply() {
   clearApplied();
-  setFallbackNote(settings.enabled ? '请从收藏中选择备用字体。' : '启用字体覆盖后，备用字体才会生效。');
+  setFallbackNote(settings.enabled ? '请从收藏中选择补充字体。' : '启用字体覆盖后，补充字体才会生效。');
   const token = currentToken;
   if (!settings.enabled || !settings.activeId) { setActiveLabel(); return; }
   const item = settings.entries.find(x => x.id === settings.activeId);
@@ -527,7 +527,7 @@ async function apply() {
   const byEntryId = new Map(settings.entries.map(entry => [entry.id, entry]));
   const fallback = fallbackFor(item.fallback, item.id, byEntryId);
   if (fallback?.enabled && fallback.ids.length) {
-    setFallbackNote('正在加载备用字体…');
+    setFallbackNote('正在加载补充字体…');
     const results = Array(fallback.ids.length);
     void Promise.all(fallback.ids.map(async (id, index) => {
       try { results[index] = await loadFallback(byEntryId.get(id), token); }
@@ -550,7 +550,7 @@ async function apply() {
         failed.length && '加载失败：'+failed.join('、'),
         missing.length && '未检测到字体声明，请核对 CSS 字体名：'+missing.join('、'),
         same.length && '与主字体同名：'+same.join('、')
-      ].filter(Boolean).join('。') || '仅在主字体缺字时，按列表顺序补字。');
+      ].filter(Boolean).join('。') || '主字体缺字时，按列表顺序使用补充字体。');
     });
   }
 }
@@ -596,12 +596,12 @@ function renderFallback() {
   toggle.disabled = !item;
   toggle.checked = config?.enabled === true;
   byId('kkfl-count').textContent=!item?'先选主字体':ids.length?ids.length+' 款':'未设置';
-  byId('kkfl-choose-backup').setAttribute('aria-label','管理备用字体，'+byId('kkfl-count').textContent);
+  byId('kkfl-choose-backup').setAttribute('aria-label','管理补充字体，'+byId('kkfl-count').textContent);
   body.hidden=!backupMode;
   if(!backupMode || !item) return;
   byId('kkfl-selected').textContent='已选 · '+ids.length;
   byId('kkfl-owner').textContent='当前主字体：'+item.name;
-  byId('kkfl-fallback-note').textContent=!settings.enabled?'启用字体覆盖后生效。':!ids.length?'在下方勾选，可多选。':!toggle.checked?'搭配已保留，回到主面板打开备用字体即可生效。':fallbackNote;
+  byId('kkfl-fallback-note').textContent=!settings.enabled?'启用字体覆盖后生效。':!ids.length?'在下方勾选，可多选。':!toggle.checked?'搭配已保留，回到主面板打开补充字体即可生效。':fallbackNote;
   const change = (nextIds, focusIndex) => {
     saveBackup(item,nextIds);
     if (focusIndex !== undefined) byId(`kkfl-fallback-label-${focusIndex}`)?.focus();
@@ -994,7 +994,7 @@ async function importCollection(file) {
   save();
   renderList();
   await apply();
-  info(`新增 ${added} 个收藏，更新 ${updated} 组备用字体。` +
+  info(`新增 ${added} 个收藏，更新 ${updated} 组补充字体。` +
     (skipped ? `跳过 ${skipped} 项无效文件或绑定。` : ''), skipped > 0);
 }
 
@@ -1023,7 +1023,7 @@ function createUI() {
       <label class="kf-row">启用字体覆盖<input id="kkfl-toggle" type="checkbox" class="kf-switch"></label>
       <button type="button" class="kf-row" id="kkfl-open">当前字体<span id="kkfl-current"></span><span class="kf-arrow"></span></button>
       <div class="kf-row" id="kkfl-fallback">
-        <label>备用字体<input id="kkfl-fallback-enabled" class="kf-switch" type="checkbox"></label>
+        <label>补充字体<input id="kkfl-fallback-enabled" class="kf-switch" type="checkbox"></label>
         <button type="button" id="kkfl-choose-backup"><span id="kkfl-count"></span><span class="kf-arrow"></span></button>
       </div>
       <div class="kf-preview">
@@ -1066,7 +1066,7 @@ function createUI() {
       <div class="kf-row"><button type="button" id="kkfl-back">‹ 我的字体</button><button type="button" id="kkfl-add">＋ 添加</button></div>
       <div class="kf-tabs" role="group" aria-label="选择字体用途">
         <button type="button" id="kkfl-primary">主字体</button>
-        <button type="button" id="kkfl-secondary">备用字体</button>
+        <button type="button" id="kkfl-secondary">补充字体</button>
       </div>
       <div id="kkfl-owner"></div>
       <input type="search" id="kkfl-search" placeholder="搜索名称、字体名或文件名" aria-label="搜索字体">
