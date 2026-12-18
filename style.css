@@ -83,7 +83,12 @@
 #kk-font-library-panel .kkfl-pick[aria-pressed=true]::before{content:"✓ ";color:var(--kf-accent)}
 #kk-font-library-panel #kkfl-list h5{margin:12px 4px 5px;font-size:.86em;opacity:.7}
 #kk-font-library-panel .kkfl-pagination{font-size:.83em;gap:4px;flex-wrap:wrap;padding-top:8px}
-#kk-font-library-panel #kkfl-page-size{width:4em}
+#kk-font-library-panel .kkfl-pagination > :is(label,span,#kkfl-page-size){font-size:inherit!important}
+#kk-font-library-panel #kkfl-page-size{
+  width:4em;min-width:40px;font-family:inherit;font-weight:inherit;
+  text-align:center;appearance:textfield;padding-inline:3px!important;
+}
+#kkfl-page-size::-webkit-inner-spin-button,#kkfl-page-size::-webkit-outer-spin-button{appearance:none;margin:0}
 #kk-font-library-panel #kkfl-add{color:var(--kf-accent)}
 
 #kk-font-library-panel .kkfl-content,#kk-font-library-panel .kkfl-content *{text-shadow:none!important}
