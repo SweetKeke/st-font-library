@@ -10,6 +10,8 @@
  * 不依赖服务端插件，只用酒馆自带的 /api/files 接口。
  */
 
+import { fallbackFor, pruneFallbacks, readFallback } from './fallback.js';
+
 const INDEX_NAME = 'fontlib_index.json';
 const FILE_PREFIX = 'fontlib_';
 const KEY_BASE = 'kk_font_library_v1:';
@@ -103,7 +105,7 @@ function saveState() {
 function localSig(settings) {
   if (!settings) return '';
   return JSON.stringify({
-    entries: (settings.entries || []).map(e => [e.id, e.type, e.name, e.url || e.filename || '']),
+    entries: (settings.entries || []).map(e => [e.id, e.type, e.name, e.url || e.filename || '', e.family || '', readFallback(e.fallback) || null]),
     activeId: settings.activeId,
     enabled: settings.enabled,
     weight: settings.weight,
@@ -231,48 +233,89 @@ async function removeFile(name) {
   } catch { /* 删不掉就留着，index 里已经不引用它 */ }
 }
 
-async function downloadFont(file, id) {
-  const response = await fetch(`/user/files/${file}?t=${Date.now()}`, { cache: 'no-store', headers: requestHeaders() });
-  if (!response.ok) return false;
-  await dbPut(id, await response.blob());
-  return true;
+// Retry missing downloads independently of metadata. Reapplying the whole
+// index on retry could overwrite local changes made since the last pull.
+async function restoreFiles(entries) {
+  const pending = [];
+  let fonts = 0;
+  for (const entry of entries) {
+    if (!entry.file || entry.type !== 'local') continue;
+    try {
+      const existing = await dbGet(entry.id);
+      if (existing?.size && (!entry.size || existing.size === entry.size)) continue;
+      const response = await fetch(`/user/files/${entry.file}?t=${Date.now()}`, { cache: 'no-store', headers: requestHeaders() });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const blob = await response.blob();
+      if (!blob.size || (entry.size && blob.size !== entry.size)) throw new Error('文件大小不符');
+      await dbPut(entry.id, blob);
+      fonts++;
+    } catch (error) {
+      pending.push(entry.id);
+      log('字体文件下载失败，下次启动重试：' + entry.name, error);
+    }
+  }
+  return { fonts, pending };
 }
 
 /* ---------------- 拉取 / 写回 ---------------- */
 
-async function applyIndex(index, mergeLocal) {
-  const previous = readSettings();
-  const entries = index.entries.map(({ file, ...entry }) => entry);
-  if (mergeLocal && previous && Array.isArray(previous.entries)) {
-    // 文件夹里的清单比本机记得的还旧（比如拿到的是旧备份）：把本机多出来的条目留住，稍后重新写回。
-    const known = new Set(entries.map(entry => entry.id));
-    for (const entry of previous.entries) {
-      if (entry && entry.id && !known.has(entry.id)) entries.push(entry);
+function sameSource(a, b) {
+  if (a.type !== b.type) return false;
+  if (a.type === 'remote') return a.family === b.family && a.url === b.url;
+  return a.id === b.id && a.filename === b.filename && (!a.size || !b.size || a.size === b.size);
+}
+
+function restoreBindings(entries, previous, mergeLocal) {
+  const byId = new Map(entries.map(e => [e.id, e]));
+  const remap = new Map();
+  const owners = new Map();
+  for (const old of previous) {
+    const exact = byId.get(old.id);
+    let match = exact && sameSource(old, exact) ? exact : null;
+    if (!match && old.type === 'remote') {
+      const candidates = entries.filter(e => sameSource(old, e));
+      if (candidates.length === 1) match = candidates[0];
+    }
+    if (!match) continue;
+    remap.set(old.id, match.id);
+    if (match === exact || !owners.has(match.id)) owners.set(match.id, old);
+  }
+  let recovered = false;
+  for (const entry of entries) {
+    if (!mergeLocal && readFallback(entry.fallback)) continue;
+    const old = owners.get(entry.id);
+    const fallback = fallbackFor(old?.fallback, entry.id, byId, remap);
+    if (fallback) {
+      entry.fallback = fallback;
+      recovered = true;
     }
   }
+  pruneFallbacks(entries);
+  return recovered;
+}
+
+async function applyIndex(index, mergeLocal) {
+  const previous = readSettings();
+  const oldEntries = previous?.entries || [];
+  const entries = index.entries.map(({ file, ...entry }) => entry);
+  if (mergeLocal) {
+    for (const old of oldEntries) {
+      if (!entries.some(e => e.id === old.id || sameSource(old, e))) entries.push({ ...old });
+    }
+  }
+  const recovered = restoreBindings(entries, oldEntries, mergeLocal);
   const settings = { ...DEFAULTS, ...(previous || {}), entries, ...cleanPrefs(index.prefs) };
   if (!settings.entries.some(entry => entry.id === settings.activeId)) {
     settings.activeId = settings.entries[0] ? settings.entries[0].id : '';
   }
 
-  let fonts = 0;
-  for (const entry of index.entries) {
-    if (!entry.file || entry.type !== 'local') continue;
-    try {
-      const existing = await dbGet(entry.id);
-      if (existing && (!entry.size || existing.size === entry.size)) continue;
-      if (await downloadFont(entry.file, entry.id)) fonts += 1;
-    } catch (error) {
-      log('字体文件下载失败：' + entry.name, error);
-    }
-  }
-
-  const changed = !previous || localSig(previous) !== localSig(settings);
+  const { fonts, pending } = await restoreFiles(index.entries);
+  const changed = fonts > 0 || !previous || localSig(previous) !== localSig(settings);
   writeSettings(settings);
-  state = { stamp: index.updatedAt || '', sig: localSig(settings), files: index.entries.map(e => e.file).filter(Boolean) };
+  state = { pending, stamp: index.updatedAt || '', sig: localSig(settings), files: index.entries.map(e => e.file).filter(Boolean) };
   saveState();
   log(`已从文件夹读取：${entries.length} 条${fonts ? `、补了 ${fonts} 个字体文件` : ''}`);
-  return changed;
+  return { changed, recovered };
 }
 
 async function push() {
@@ -287,9 +330,19 @@ async function push() {
 
     const entries = [];
     const files = [];
+    const pending = [];
     for (const entry of settings.entries) {
+      const fallback = readFallback(entry.fallback);
       if (entry.type === 'local') {
         const file = FILE_PREFIX + entry.id + '.' + fileExt(entry.filename);
+        const old = lastIndex?.entries.find(item => item.id === entry.id && item.file === file);
+        if (old && state.pending?.includes(entry.id)) {
+          // Never replace folder bytes with a missing or truncated device copy.
+          entries.push({ ...old, name: entry.name, fallback });
+          files.push(file);
+          pending.push(entry.id);
+          continue;
+        }
         const blob = await dbGet(entry.id).catch(() => null);
         const size = blob ? blob.size : 0;
         entries.push({
@@ -301,16 +354,16 @@ async function push() {
           fileWeight: entry.fileWeight || 400,
           file,
           ...(size ? { size } : {}),
+          ...(fallback ? { fallback } : {}),
         });
         files.push(file);
         // 旧清单没有 size 字段，或者本地文件大小变了（比如上次只存进去半截），就重传。
-        const old = lastIndex && (lastIndex.entries || []).find(item => item.id === entry.id && item.file === file);
         if (!old || old.size !== size) {
           if (blob) await uploadFile(file, await blobToBase64(blob));
           else log('本地字体文件不在浏览器里，跳过：' + entry.name);
         }
       } else {
-        entries.push({ id: entry.id, type: 'remote', name: entry.name, url: entry.url, family: entry.family });
+        entries.push({ id: entry.id, type: 'remote', name: entry.name, url: entry.url, family: entry.family, ...(fallback ? { fallback } : {}) });
       }
     }
 
@@ -326,7 +379,7 @@ async function push() {
     }
 
     lastIndex = payload;
-    state = { stamp: payload.updatedAt, sig: localSig(settings), files };
+    state = { pending, stamp: payload.updatedAt, sig: localSig(settings), files };
     saveState();
     log(`已写回文件夹：${entries.length} 条${files.length ? `、${files.length} 个字体文件` : ''}`);
   } catch (error) {
@@ -370,11 +423,16 @@ async function main() {
 
   lastIndex = index;
   if (index.updatedAt && index.updatedAt === state.stamp) {
-    // 和上次一致，只需要盯着浏览器这一侧的变化
+    if (state.pending?.length) {
+      const retry = await restoreFiles(index.entries.filter(e => state.pending.includes(e.id)));
+      state.pending = retry.pending;
+      saveState();
+      if (retry.fonts) { location.reload(); return; }
+    }
   } else {
     const stale = Boolean(state.stamp) && Boolean(index.updatedAt) && index.updatedAt < state.stamp;
-    const changed = await applyIndex(index, stale);
-    if (stale) await push();
+    const { changed, recovered } = await applyIndex(index, stale);
+    if (stale || recovered) await push();
     if (changed) {
       log('页面即将刷新一次，让字体面板读到新数据。');
       location.reload();
@@ -383,7 +441,7 @@ async function main() {
   }
 
   // 旧清单没有 size 字段（1.8.1 之前写的），里面可能是被截断的字体文件，重传一次。
-  if ((index.entries || []).some(entry => entry.type === 'local' && !entry.size)) await push();
+  if (lastIndex.entries.some(entry => entry.type === 'local' && !entry.size && !state.pending?.includes(entry.id))) await push();
 
   startWatcher();
 }

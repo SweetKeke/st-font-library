@@ -1,13 +1,14 @@
 /* SillyTavern Font Library */
+import { fallbackFor, pruneFallbacks, readFallback } from './fallback.js';
 const EXT_KEY = 'kk_font_library_v1';
 // Keep in sync with manifest.json.
-const VERSION = '1.8.6';
+const VERSION = '2.0.0';
 const DB_NAME = 'kk-st-font-library';
 const STORE = 'fonts';
 const STYLE_ID = 'kk-font-library-applied';
 const PANEL_ID = 'kk-font-library-panel';
 const PREVIEW_SAMPLES = {
-  'zh-CN': '月光落在旧日的信纸上。她轻声问：“你还记得吗？”',
+  'zh-CN': '山有木兮木有枝，\n心悦君兮君不知。',
   ja: '窓辺に月の光が差す。「あの手紙、まだ覚えてる？」',
   en: '“Still awake?” The quick brown fox jumps over the lazy dog!',
   ko: '창가에 달빛이 비쳤다. “그 편지, 아직 기억해?”',
@@ -18,6 +19,15 @@ let currentPage = 1;
 let storageKey;
 let activeFace;
 let activeFamily;
+let fallbackFamilies = [];
+let fallbackNote='';
+function setFallbackNote(text){
+  fallbackNote=text;
+  const el=byId('kkfl-fallback-note');
+  if(el) el.textContent=text;
+}
+const fallbackFaces = new Set();
+const fallbackLinks = new Set();
 let onlineBase;
 let onlineWeights = [];
 let onlineVariable = false;
@@ -347,11 +357,15 @@ function cssSelectors(scope) {
   }
   return ['#chat .mes_text', '#chat .mes_text *:not(i):not(svg):not(path)', '#chat .mes .name_text'];
 }
+function fontStack(family) {
+  return [...new Set([family, ...fallbackFamilies])].map(quoteCss).join(', ') + ', sans-serif';
+}
+
 function injectCSS(family) {
   const selectors = cssSelectors(settings.scope);
   const item = settings.entries.find(entry => entry.id === settings.activeId);
   const {weight, stroke, alpha} = weightStyle(item, settings.weight);
-  const familyList = `${quoteCss(family)}, sans-serif`;
+  const familyList = fontStack(family);
   const declaration = `font-family: ${familyList} !important;`;
   // Icon fonts also live on buttons, divs and spans, not just <i> elements.
   // Let their own styles select the font, including inherited icon children.
@@ -396,13 +410,67 @@ function clearApplied() {
   byId('kkfl-remote-style')?.remove();
   if (activeFace) document.fonts.delete(activeFace);
   activeFace = undefined;
+  for (const face of fallbackFaces) document.fonts.delete(face);
+  for (const link of fallbackLinks) {
+    link.kkflCancel();
+    link.remove();
+  }
+  fallbackFaces.clear();
+  fallbackLinks.clear();
+  fallbackFamilies = [];
   activeFamily = undefined;
   onlineBase = undefined;
   onlineWeights = [];
   onlineVariable = false;
 }
+function localFamily(item) {
+  return `kkfl-${item.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+}
+
+async function loadFallback(item, token) {
+  if (item.type === 'remote') {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = item.url;
+    return new Promise(resolve => {
+      const finish = family => {
+        clearTimeout(timer);
+        link.onload = link.onerror = null;
+        if (!family) {
+          fallbackLinks.delete(link);
+          link.remove();
+        }
+        resolve(family);
+      };
+      const timer = setTimeout(() => finish(undefined), 12000);
+      link.kkflCancel = () => finish(undefined);
+      link.onload = () => finish(token === currentToken ? item.family : undefined);
+      link.onerror = link.kkflCancel;
+      fallbackLinks.add(link);
+      document.head.append(link);
+    });
+  }
+  const file = await dbAct('readonly', item.id);
+  if (!file || token !== currentToken) return undefined;
+  const url = URL.createObjectURL(file);
+  try {
+    const family = localFamily(item);
+    const face = new FontFace(family, `url(${quoteCss(url)})`, {
+      weight: item.variable ? '100 900' : String(validWeight(item.fileWeight || 400)), style: 'normal',
+    });
+    await face.load();
+    if (token !== currentToken) return undefined;
+    document.fonts.add(face);
+    fallbackFaces.add(face);
+    return family;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 async function apply() {
   clearApplied();
+  setFallbackNote(settings.enabled ? '请从收藏中选择备用字体。' : '启用字体覆盖后，备用字体才会生效。');
   const token = currentToken;
   if (!settings.enabled || !settings.activeId) { setActiveLabel(); return; }
   const item = settings.entries.find(x => x.id === settings.activeId);
@@ -432,7 +500,7 @@ async function apply() {
     if (token !== currentToken) return;
     if (!file) { info(`找不到本地字体「${item.name}」。可能是在另一台设备或浏览器添加的，请重新上传。`, true); setActiveLabel(); return; }
     const url = URL.createObjectURL(file);
-    family = `kkfl-${item.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    family = localFamily(item);
     try {
       const face = new FontFace(family, `url(${quoteCss(url)})`, { weight: item.variable ? '100 900' : String(validWeight(item.fileWeight || 400)), style: 'normal' });
       await face.load();
@@ -455,6 +523,36 @@ async function apply() {
   updateWeightMarker();
   updateWeightScopeNote();
   updateScopeNote();
+  updatePreview();
+  const byEntryId = new Map(settings.entries.map(entry => [entry.id, entry]));
+  const fallback = fallbackFor(item.fallback, item.id, byEntryId);
+  if (fallback?.enabled && fallback.ids.length) {
+    setFallbackNote('正在加载备用字体…');
+    const results = Array(fallback.ids.length);
+    void Promise.all(fallback.ids.map(async (id, index) => {
+      try { results[index] = await loadFallback(byEntryId.get(id), token); }
+      catch { /* One failed fallback must not disable the primary. */ }
+      if (token !== currentToken) return;
+      fallbackFamilies = results.filter(Boolean);
+      injectCSS(family);
+      updatePreview();
+    })).then(() => {
+      if(token!==currentToken) return;
+      const failed=[], missing=[], same=[];
+      fallback.ids.forEach((id,i)=>{
+        const entry=byEntryId.get(id);
+        if(!results[i]) failed.push(entry.name);
+        else if(results[i].toLowerCase()===family.toLowerCase()) same.push(entry.name);
+        else if(entry.type==='remote' && !Array.from(document.fonts).some(face=>
+          face.family.replace(/^['"]|['"]$/g,'').toLowerCase()===entry.family.toLowerCase())) missing.push(entry.name);
+      });
+      setFallbackNote([
+        failed.length && '加载失败：'+failed.join('、'),
+        missing.length && '未检测到字体声明，请核对 CSS 字体名：'+missing.join('、'),
+        same.length && '与主字体同名：'+same.join('、')
+      ].filter(Boolean).join('。') || '仅在主字体缺字时，按列表顺序补字。');
+    });
+  }
 }
 function setActiveLabel() {
   const item = settings.entries.find(x => x.id === settings.activeId);
@@ -462,37 +560,206 @@ function setActiveLabel() {
   if (el) {
     const name = document.createElement('span');
     name.className = 'kkfl-current-name';
-    name.textContent = settings.enabled && item ? item.name : '原有字体';
+    name.textContent = item ? item.name : '选择字体';
     // The label stays in the UI font; only the selected font's name previews the loaded face.
     if (settings.enabled && item && activeFamily) {
       name.style.fontFamily = quoteCss(activeFamily) + ', sans-serif';
     }
-    el.replaceChildren(document.createTextNode('正在使用：'), name);
+    el.replaceChildren(name);
   }
   const b = byId('kkfl-toggle');
   if (b) b.checked = Boolean(settings.enabled);
 }
+let backupMode=false;
+function openLibrary(backup) {
+  backupMode=backup && settings.entries.some(e=>e.id===settings.activeId);
+  currentPage=1;
+  byId('kkfl-search').value='';
+  showView('library');
+}
+function saveBackup(item,ids){
+  const enabled=item.fallback?.enabled ?? true;
+  item.fallback={enabled,ids};
+  save();
+  renderList();
+  if(enabled) apply().catch(e=>info(e.message,true));
+}
+function renderFallback() {
+  const row = byId('kkfl-fallback');
+  if (!row) return;
+  const toggle = byId('kkfl-fallback-enabled');
+  const body = byId('kkfl-fallback-body');
+  const item = settings.entries.find(entry => entry.id === settings.activeId);
+  const byEntryId = new Map(settings.entries.map(entry => [entry.id, entry]));
+  const config = item && fallbackFor(item.fallback, item.id, byEntryId);
+  const ids = config?.ids || [];
+  toggle.disabled = !item;
+  toggle.checked = config?.enabled === true;
+  byId('kkfl-count').textContent=!item?'先选主字体':ids.length?ids.length+' 款':'未设置';
+  byId('kkfl-choose-backup').setAttribute('aria-label','管理备用字体，'+byId('kkfl-count').textContent);
+  body.hidden=!backupMode;
+  if(!backupMode || !item) return;
+  byId('kkfl-selected').textContent='已选 · '+ids.length;
+  byId('kkfl-owner').textContent='当前主字体：'+item.name;
+  byId('kkfl-fallback-note').textContent=!settings.enabled?'启用字体覆盖后生效。':!ids.length?'在下方勾选，可多选。':!toggle.checked?'搭配已保留，回到主面板打开备用字体即可生效。':fallbackNote;
+  const change = (nextIds, focusIndex) => {
+    saveBackup(item,nextIds);
+    if (focusIndex !== undefined) byId(`kkfl-fallback-label-${focusIndex}`)?.focus();
+  };
+  const list = byId('kkfl-fallback-list');
+  list.replaceChildren();
+  for (const [index, id] of ids.entries()) {
+    const entry = byEntryId.get(id);
+    const line = makeEl('li');
+    const label = makeEl('span', `kkfl-fallback-label-${index}`, entry.name, {tabindex: '-1'});
+    attachHandle(line,label,index,ids,change);
+    const remove=makeEl('button','','×',{type:'button','aria-label':'移除 '+entry.name});
+    remove.onclick=()=>{
+      const next=ids.filter(value=>value!==id);
+      change(next,Math.min(index,next.length-1));
+      if(!next.length) byId('kkfl-search')?.focus();
+    };
+    line.append(remove);
+    list.append(line);
+  }
+}
+
+function remember(id) {
+  settings.recent=[id,...(settings.recent||[]).filter(v=>v!==id)].slice(0,3);
+}
+function showView(view) {
+  for(const id of ['main','library','new']) byId('kkfl-'+id).hidden=id!==view;
+  byId('kkfl-status').textContent='';
+  if(view!=='library') backupMode=false;
+  if(view==='library') renderList();
+  else clearThumbnails();
+  const header=byId(PANEL_ID).querySelector('.inline-drawer-header');
+  if(header.getBoundingClientRect().top<0) header.scrollIntoView({block:'start'});
+}
+const thumbs=new Map();
+function clearThumbnails(){
+  for(const face of thumbs.values()) if(face) document.fonts.delete(face);
+  thumbs.clear(); visibleFonts.disconnect();
+}
+const visibleFonts=new IntersectionObserver(records=>{
+  for(const {target,isIntersecting} of records) if(isIntersecting){
+    visibleFonts.unobserve(target);
+    target.loadSample?.();
+  }
+});
+function thumbnail(entry,pick) {
+  if(entry.type==='remote'){
+    // Only use already available families. Opening the picker must not contact every saved host.
+    pick.style.fontFamily=quoteCss(entry.family)+', sans-serif';
+    return;
+  }
+  const family='kkfl-sample-'+entry.id;
+  pick.style.fontFamily=quoteCss(family)+', sans-serif';
+  pick.loadSample=async()=>{
+    if(thumbs.has(entry.id)) return;
+    thumbs.set(entry.id,null);
+    try {
+      const file=await dbAct('readonly',entry.id);
+      if(!file || !pick.isConnected || byId('kkfl-library').hidden) return;
+      const face=new FontFace(family,await file.arrayBuffer());
+      if(!pick.isConnected || byId('kkfl-library').hidden) return;
+      thumbs.set(entry.id,face); document.fonts.add(face);
+    }catch{ /* Keep the label readable if this device lacks the file. */ }
+  };
+  visibleFonts.observe(pick);
+}
+function attachHandle(line,label,index,ids,change) {
+  const grip=makeEl('button','','',{type:'button',title:'拖动排序，或使用上下方向键','aria-label':'排序 '+label.textContent});
+  grip.className='kf-grip'; grip.disabled=ids.length<2;
+  const number=makeEl('small','',String(index+1).padStart(2,'0'));
+  line.append(grip,number,label);
+  function move(to){
+    if(to<0||to>=ids.length||to===index) return;
+    const next=[...ids]; next.splice(to,0,...next.splice(index,1)); change(next,to);
+    byId('kkfl-fallback-label-'+to)?.parentElement.firstElementChild.focus({preventScroll:true});
+  }
+  grip.onkeydown=e=>{
+    if(['ArrowUp','ArrowDown'].includes(e.key)){
+      e.preventDefault(); move(index+(e.key==='ArrowUp'?-1:1));
+    }
+  };
+  grip.onpointerdown=e=>{
+    if(e.button!==0 || !e.isPrimary) return;
+    grip.setPointerCapture(e.pointerId);
+    const rows=[...line.parentElement.children];
+    let to=index;
+    grip.onpointermove=p=>{
+      if(p.pointerId!==e.pointerId) return;
+      let distance=Infinity;
+      rows.forEach((row,i)=>{
+        const r=row.getBoundingClientRect(), d=Math.abs(p.clientY-r.top-r.height/2);
+        if(d<distance){distance=d;to=i;}
+      });
+      rows.forEach((row,i)=>row.classList.toggle('kf-target',i===to));
+    };
+    grip.onlostpointercapture=grip.onpointercancel=grip.onpointerup=p=>{
+      rows.forEach(row=>row.classList.remove('kf-target'));
+      grip.onpointermove=grip.onpointerup=grip.onpointercancel=grip.onlostpointercapture=null;
+      if(p.type==='pointerup') move(to);
+    };
+  };
+}
+
 function renderList() {
   const list = byId('kkfl-list');
   if (!list) return;
   updateBoldModeControls();
   const pageSize = Math.max(1, Math.min(100, Number(settings.pageSize) || 10));
-  const totalPages = Math.max(1, Math.ceil(settings.entries.length / pageSize));
+  byId("kkfl-preview-bold-mode").value=settings.previewBoldMode;
+  const owner=settings.entries.find(e=>e.id===settings.activeId);
+  if(!owner || byId('kkfl-library').hidden) backupMode=false;
+  byId('kkfl-primary').setAttribute('aria-pressed',String(!backupMode));
+  byId('kkfl-secondary').setAttribute('aria-pressed',String(backupMode));
+  byId('kkfl-secondary').disabled=!owner;
+  byId('kkfl-owner').hidden=!backupMode;
+  byId('kkfl-add').textContent=backupMode?'完成':'＋ 添加';
+  const selected=readFallback(owner?.fallback)?.ids || [];
+  const query=byId('kkfl-search').value.trim().toLowerCase();
+  const entries=settings.entries.filter(e=>(!backupMode || e!==owner) && [e.name,e.family,e.filename].some(v=>v?.toLowerCase().includes(query)));
+  const totalPages=Math.max(1,Math.ceil(entries.length/pageSize));
   currentPage = Math.min(Math.max(1, currentPage), totalPages);
   const start = (currentPage - 1) * pageSize;
   list.replaceChildren();
   list.scrollTop = 0;
-  if (!settings.entries.length) { const blank = document.createElement('p'); blank.className='kkfl-muted'; blank.textContent='字体库为空，先在下方添加字体。'; list.append(blank); }
-  for (const entry of settings.entries.slice(start, start + pageSize)) {
-    const row = document.createElement('div'); row.className='kkfl-entry';
-    const radio = document.createElement('input'); radio.type='radio'; radio.name='kkfl-selected'; radio.checked=entry.id===settings.activeId; radio.setAttribute('aria-label', `选择 ${entry.name}`);
-    radio.addEventListener('change', () => { settings.activeId=entry.id; save(); apply().catch(e => info(e.message, true)); renderList(); });
-    const label = document.createElement('div'); label.className='kkfl-entry-info';
-    const title = document.createElement('strong'); title.textContent=entry.name;
-    const detail = document.createElement('small'); detail.textContent=entry.type==='remote' ? `在线 CSS · ${entry.family}` : `本地文件 · ${entry.filename} ${entry.variable?'· 可变字重':''}`;
-    title.title = entry.name;
-    detail.title = detail.textContent;
-    label.append(title, detail);
+  clearThumbnails();
+  if(!entries.length) list.append(makeEl('p','',query?'没有匹配的字体':backupMode?'请先在主字体页添加其他字体。':'点击右上角「添加」收藏字体'));
+  const recent=(settings.recent || []).map(id=>entries.find(e=>e.id===id)).filter(Boolean);
+  if(!backupMode && !query && currentPage===1 && recent.length) {
+    list.append(makeEl('h5','','最近使用'));
+    recent.forEach(addRow);
+  }
+  if(entries.length) list.append(makeEl('h5','',(query?'搜索结果':'全部收藏')+' · '+entries.length));
+  entries.slice(start,start+pageSize).forEach(addRow);
+  function addRow(entry) {
+    const row=makeEl('div'); row.className='kkfl-entry';
+    const pick=makeEl('button','',entry.name,{type:'button','aria-pressed':String(entry.id===settings.activeId)});
+    pick.className='kkfl-pick';
+    if(backupMode){
+      const checked=selected.includes(entry.id);
+      pick.setAttribute('aria-pressed',String(checked));
+      row.classList.add('kf-option');
+      if(!byId('kkfl-library').hidden) thumbnail(entry,pick);
+      pick.onclick=()=>{
+        saveBackup(owner,checked?selected.filter(id=>id!==entry.id):[...selected,entry.id]);
+        list.querySelectorAll('.kkfl-pick')[entries.indexOf(entry)-start]?.focus({preventScroll:true});
+      };
+      row.append(pick);list.append(row);return;
+    }
+    pick.onclick=()=>{
+      settings.activeId=entry.id; settings.enabled=true;
+      remember(entry.id); save(); showView('main'); renderList();
+      apply().catch(e=>info(e.message,true));
+    };
+    const menu=makeEl('button','','···',{type:'button','aria-label':'管理 '+entry.name,'aria-expanded':'false'});
+    const actions=makeEl('div'); actions.className='kkfl-actions'; actions.hidden=true;
+    menu.onclick=()=>{actions.hidden=!actions.hidden;menu.setAttribute('aria-expanded',String(!actions.hidden))};
+    const detail=makeEl('small','',entry.type==='remote'?'在线 · '+entry.family:'本地 · '+entry.filename+(entry.variable?' · 可变字重':''));
+    if(!byId('kkfl-library').hidden) thumbnail(entry,pick);
     const rename = document.createElement('button'); rename.type='button'; rename.textContent='改名'; rename.addEventListener('click', async () => {
       const v = prompt('新的显示名称', entry.name);
       if (v===null) return;
@@ -503,13 +770,17 @@ function renderList() {
     const del = document.createElement('button'); del.type='button'; del.textContent='删除'; del.addEventListener('click', async () => {
       if (!confirm(`删除字体「${entry.name}」？`)) return;
       if (entry.type==='local') { try { await dbAct('readwrite', entry.id); } catch (e) { info('删除本地文件失败：'+e.message, true); return; } }
-      const wasActive = settings.activeId === entry.id;
-      update(() => { settings.entries=settings.entries.filter(x=>x.id!==entry.id); if(settings.activeId===entry.id) settings.activeId=''; });
-      if (wasActive) apply().catch(e=>info(e.message,true));
+      const active = settings.entries.find(x => x.id === settings.activeId);
+      const affectsActive = active?.id === entry.id || readFallback(active?.fallback)?.ids.includes(entry.id);
+      update(() => {
+        settings.entries = settings.entries.filter(x => x.id !== entry.id);
+        pruneFallbacks(settings.entries);
+        if (settings.activeId === entry.id) settings.activeId = '';
+      });
+      if (affectsActive) apply().catch(e => info(e.message, true));
     });
-    rename.classList.add('menu_button');
-    del.classList.add('menu_button');
-    row.append(radio,label,rename,del); list.append(row);
+    actions.append(detail,rename,del);
+    row.append(pick,menu,actions);list.append(row);
   }
   const pageInput = byId('kkfl-page-size');
   if (pageInput && document.activeElement !== pageInput) pageInput.value = String(pageSize);
@@ -520,9 +791,10 @@ function renderList() {
   if (prev) prev.disabled = currentPage <= 1;
   if (next) next.disabled = currentPage >= totalPages;
   const current = byId('kkfl-current'); if (current) setActiveLabel();
-  const w = byId('kkfl-weight'); if (w) w.value=String(settings.weight);
+  renderFallback();
+  const w = byId('kkfl-weight'); if (w) { w.value=String(settings.weight); w.oninput?.(); }
   const weightScope = byId('kkfl-weight-scope'); if (weightScope) weightScope.value = settings.weightScope;
-  const out = byId('kkfl-weight-label'); if(out) out.textContent=String(settings.weight);
+  const out = byId('kkfl-weight-label'); if(out) out.value=String(settings.weight);
   const scope = byId('kkfl-scope'); if (scope) scope.value=settings.scope;
   updatePreview();
   updateWeightHint();
@@ -553,8 +825,7 @@ function updatePreview(value = settings.weight) {
     el.style.fontWeight = '';
     return;
   }
-  el.style.fontFamily = quoteCss(item.type === 'remote' ? item.family :
-    `kkfl-${item.id.replace(/[^a-zA-Z0-9_-]/g,'')}`);
+  el.style.fontFamily = fontStack(item.type === 'remote' ? item.family : localFamily(item));
   el.style.fontWeight = String(nativeBold ? validWeight(value) : weight);
 }
 
@@ -614,8 +885,29 @@ function dataUrlToBlob(dataUrl) {
   return new Blob([bytes], {type: /data:([^;]+)/.exec(meta || '')?.[1] || 'application/octet-stream'});
 }
 
-function entrySignature(entry) {
-  return entry.type === 'remote' ? `remote|${entry.family}|${entry.url}` : `local|${entry.filename}|${entry.name}`;
+// Only compare bytes on a possible local duplicate. Two users can have
+// different builds with identical filenames and display names.
+async function sameFontBytes(a, b) {
+  if (!a || a.size !== b.size) return false;
+  const chunk = 65536;
+  for (let i = 0; i < a.size; i += chunk) {
+    const x = new Uint8Array(await a.slice(i, i + chunk).arrayBuffer());
+    const y = new Uint8Array(await b.slice(i, i + chunk).arrayBuffer());
+    for (let j = 0; j < x.length; j++) if (x[j] !== y[j]) return false;
+  }
+  return true;
+}
+
+async function findImportedDuplicate(entry, blob) {
+  for (const old of settings.entries) {
+    if (old.type !== entry.type) continue;
+    if (entry.type === 'remote') {
+      if (old.family === entry.family && old.url === entry.url) return old;
+    } else if (old.filename === entry.filename && (old.id === entry.id || old.name === entry.name)) {
+      const stored = await dbAct('readonly', old.id);
+      if (await sameFontBytes(stored, blob)) return old;
+    }
+  }
 }
 
 async function importCollection(file) {
@@ -629,14 +921,27 @@ async function importCollection(file) {
     throw new Error('这不是字体收藏夹导出的备份文件。');
   }
   const known = new Set(settings.entries.map(entry => entry.id));
-  const signatures = new Set(settings.entries.map(entrySignature));
-  let added = 0;
+  const remap = new Map();
+  const ambiguous = new Set();
+  const bindings = [];
+  const mapImportedId = (id, actual) => {
+    if (typeof id !== 'string' || !id || ambiguous.has(id)) return;
+    if (remap.has(id) && remap.get(id) !== actual) {
+      remap.delete(id);
+      ambiguous.add(id);
+    } else remap.set(id, actual);
+  };
+  let added = 0, updated = 0, skipped = 0;
   for (const raw of payload.entries) {
     if (!raw || typeof raw !== 'object') continue;
     const type = raw.type === 'remote' ? 'remote' : raw.type === 'local' ? 'local' : '';
     if (!type || typeof raw.name !== 'string' || !raw.name.trim()) continue;
     if (type === 'remote' && (!raw.url || !raw.family)) continue;
-    if (type === 'local' && !raw.data) continue;
+    let blob;
+    if (type === 'local') {
+      try { blob = dataUrlToBlob(raw.data); } catch { /* bad data URL */ }
+      if (!blob?.size) { skipped++; continue; }
+    }
     const entry = {
       id: typeof raw.id === 'string' && raw.id ? raw.id : uuid(),
       type,
@@ -645,31 +950,52 @@ async function importCollection(file) {
         ? {url: raw.url, family: raw.family}
         : {filename: String(raw.filename || 'font'), variable: Boolean(raw.variable), fileWeight: validWeight(raw.fileWeight || 400)}),
     };
-    if (known.has(entry.id) || signatures.has(entrySignature(entry))) continue;
+    const duplicate = await findImportedDuplicate(entry, blob);
+    if (duplicate) {
+      mapImportedId(raw.id, duplicate.id);
+      bindings.push({raw, entry: duplicate});
+      continue;
+    }
+    if (known.has(entry.id)) entry.id = uuid();
     if (type === 'local') {
-      try { await dbAct('readwrite', entry.id, dataUrlToBlob(raw.data)); }
-      catch { continue; }
+      try { await dbAct('readwrite', entry.id, blob); }
+      catch { skipped++; continue; }
     }
     settings.entries.push(entry);
     known.add(entry.id);
-    signatures.add(entrySignature(entry));
+    mapImportedId(raw.id, entry.id);
+    bindings.push({raw, entry});
     added++;
+  }
+  for (const {raw, entry} of bindings) {
+    if (ambiguous.has(raw.id)) continue;
+    const fallback = fallbackFor(raw.fallback, entry.id, known, remap);
+    if (!fallback) continue;
+    // An explicit [] clears the list. An unresolved list in a partial
+    // backup must not erase a working configuration on this device.
+    if (raw.fallback.ids.length && !fallback.ids.length && entry.fallback?.ids?.length) {
+      skipped++;
+      continue;
+    }
+    if (JSON.stringify(readFallback(entry.fallback)) !== JSON.stringify(fallback)) {
+      entry.fallback = fallback;
+      updated++;
+    }
   }
   const prefs = payload.prefs && typeof payload.prefs === 'object' ? payload.prefs : {};
   if (typeof prefs.enabled === 'boolean') settings.enabled = prefs.enabled;
   if (prefs.weight !== undefined) settings.weight = validWeight(prefs.weight);
   if (['off', 'chat', 'global'].includes(prefs.weightScope)) settings.weightScope = prefs.weightScope;
-  if (['chat', 'global'].includes(prefs.scope)) settings.scope = prefs.scope;
+  if (['chat', 'global', 'all'].includes(prefs.scope)) settings.scope = prefs.scope;
   if (prefs.pageSize !== undefined) settings.pageSize = Math.max(1, Math.min(100, Math.round(Number(prefs.pageSize) || 10)));
   if (['stroke', 'native'].includes(prefs.previewBoldMode)) settings.previewBoldMode = prefs.previewBoldMode;
-  if (typeof prefs.activeId === 'string' && settings.entries.some(entry => entry.id === prefs.activeId)) {
-    settings.activeId = prefs.activeId;
-  }
+  if (remap.has(prefs.activeId)) settings.activeId = remap.get(prefs.activeId);
   if (!settings.activeId && settings.entries.length) settings.activeId = settings.entries[0].id;
   save();
   renderList();
   await apply();
-  info(added ? `已导入 ${added} 个收藏。` : '没有新的收藏可导入（可能已经存在）。');
+  info(`新增 ${added} 个收藏，更新 ${updated} 组备用字体。` +
+    (skipped ? `跳过 ${skipped} 项无效文件或绑定。` : ''), skipped > 0);
 }
 
 function makeEl(tag, id, text, attrs={}) {
@@ -682,21 +1008,49 @@ function createUI() {
   if(byId(PANEL_ID)) return true;
   const root=makeEl('div',PANEL_ID); root.className='kkfl-root';
   root.innerHTML=`
-    <div class="inline-drawer">
-      <div class="inline-drawer-toggle inline-drawer-header"><b>字体收藏夹 · Font Library</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
-      <div class="inline-drawer-content"><div class="kkfl-content">
-        <div class="kkfl-update-row"><span class="kkfl-update-label">字体库管理<small id="kkfl-version" class="kkfl-version" title="当前安装的字体库版本"></small></span><span class="kkfl-update-side"><span id="kkfl-update-badge" class="kkfl-update-badge" hidden>有新版本</span><button id="kkfl-update-extension" type="button" class="menu_button" title="检查并更新字体库插件"><i class="fa-solid fa-rotate" aria-hidden="true"></i> 更新插件</button></span></div>
-        <div class="kkfl-io-row"><button id="kkfl-export" type="button" class="menu_button">导出收藏</button><button id="kkfl-import" type="button" class="menu_button">导入收藏</button><input id="kkfl-import-file" type="file" accept=".json,application/json" hidden /></div>
-        <div class="kkfl-top"><span id="kkfl-current"></span></div>
-        <label><input id="kkfl-toggle" type="checkbox" /> 启用字体覆盖</label>
-        <label for="kkfl-scope">字体应用范围</label><select id="kkfl-scope"><option value="chat">仅聊天正文与角色名</option><option value="global">主要酒馆界面和聊天内容</option><option value="all">全覆盖（强制插件自带字体）</option></select>
-        <div id="kkfl-scope-note" class="kkfl-muted kkfl-scope-note"></div>
-        <label for="kkfl-weight-scope">字重应用范围</label><select id="kkfl-weight-scope"><option value="off">仅预览</option><option value="chat">聊天正文</option><option value="global">整个界面（全局）</option></select>
-        <div id="kkfl-weight-scope-note" class="kkfl-muted kkfl-scope-note"></div>
-        <label for="kkfl-weight">预览字重 <output id="kkfl-weight-label">400</output><span id="kkfl-weight-chip" class="kkfl-weight-chip" hidden></span></label>
+<div class="inline-drawer">
+  <div class="inline-drawer-toggle inline-drawer-header"><b>字体收藏夹</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
+  <div class="inline-drawer-content"><div class="kkfl-content">
+    <button type="button" id="kkfl-more" aria-label="字体管理" aria-expanded="false">•••<span id="kkfl-update-badge" hidden></span></button>
+    <div id="kkfl-tools" hidden>
+      <small id="kkfl-version"></small>
+      <button type="button" id="kkfl-import">导入收藏</button><input id="kkfl-import-file" type="file" accept=".json,application/json" hidden>
+      <button type="button" id="kkfl-export">导出收藏</button>
+      <button type="button" id="kkfl-update-extension">检查并更新</button>
+    </div>
+    <div id="kkfl-status" role="status" aria-live="polite"></div>
+    <div id="kkfl-main">
+      <label class="kf-row">启用字体覆盖<input id="kkfl-toggle" type="checkbox" class="kf-switch"></label>
+      <button type="button" class="kf-row" id="kkfl-open">当前字体<span id="kkfl-current"></span><span class="kf-arrow"></span></button>
+      <div class="kf-row" id="kkfl-fallback">
+        <label>备用字体<input id="kkfl-fallback-enabled" class="kf-switch" type="checkbox"></label>
+        <button type="button" id="kkfl-choose-backup"><span id="kkfl-count"></span><span class="kf-arrow"></span></button>
+      </div>
+      <div class="kf-preview">
+        <div id="kkfl-preview"></div>
+        <button type="button" id="kkfl-edit" aria-label="编辑预览文字"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 16 17 3q1-1 2 0l2 2q1 1 0 2L8 20l-5 1zM15 5l4 4"/></svg></button>
+      </div>
+      <div id="kkfl-editor" hidden>
+          <select id="kkfl-preview-language" aria-label="预览语言" title="预览语言">
+            <option value="zh-CN">中文</option><option value="ja">日本語</option>
+            <option value="en">English</option><option value="ko">한국어</option>
+            <option value="all">多语对照</option>
+                      <option value="custom">自定义</option>
+          </select>
+        <textarea id="kkfl-custom-sample" rows="3" placeholder="输入预览文字" aria-label="自定义预览"></textarea>
+        <button type="button" id="kkfl-done">完成</button>
+      </div>
+      <div class="kf-row kf-weight"><label for="kkfl-weight">字重</label>
+        <button type="button" id="kkfl-minus" aria-label="减小字重">−</button>
+        <input id="kkfl-weight-label" type="number" inputmode="numeric" min="100" max="900" aria-label="直接输入字重，100 到 900" title="直接输入字重（100–900）">
+        <button type="button" id="kkfl-plus" aria-label="增大字重">＋</button>
+      </div>
         <div class="kkfl-range-wrap"><span id="kkfl-weight-mark" class="kkfl-weight-mark" hidden></span><input type="range" id="kkfl-weight" min="100" max="900" step="1" value="400" /></div>
+      <label class="kf-row">应用范围<select id="kkfl-scope"><option value="chat">聊天与角色名</option><option value="global">主要界面</option><option value="all">全覆盖</option></select><span class="kf-arrow"></span></label>
+      <label class="kf-row">字重范围<select id="kkfl-weight-scope"><option value="off">仅预览</option><option value="chat">聊天正文</option><option value="global">整个界面</option></select><span class="kf-arrow"></span></label>
+      <details><summary class="kf-row">高级设置<span class="kf-arrow"></span></summary>
+        <span id="kkfl-weight-chip" hidden></span>
         <div id="kkfl-weight-hint" class="kkfl-muted"></div>
-        <div class="kkfl-muted">静态字体用描边模拟加粗，变细则用淡化近似；滑块覆盖整个区间，拖动即可在下方预览。</div>
         <div class="kkfl-bold-mode-row" id="kkfl-bold-mode-row" hidden>
           <label for="kkfl-preview-bold-mode">单字重模拟加粗（仅预览）</label>
           <select id="kkfl-preview-bold-mode" aria-label="预览加粗方式">
@@ -704,19 +1058,23 @@ function createUI() {
             <option value="native">浏览器原生合成</option>
           </select>
         </div>
-        <div class="kkfl-preview-box">
-          <div id="kkfl-preview" class="kkfl-preview"></div>
-        </div>
-        <div class="kkfl-preview-controls">
-          <select id="kkfl-preview-language" aria-label="预览语言" title="预览语言">
-            <option value="zh-CN">中文</option><option value="ja">日本語</option>
-            <option value="en">English</option><option value="ko">한국어</option>
-            <option value="all">多语对照</option>
-                      <option value="custom">自定义</option>
-          </select>
-        </div>
-        <input id="kkfl-custom-sample" class="kkfl-custom-sample" type="text" placeholder="输入自定义预览文字" hidden />
-        <div class="kkfl-title kkfl-list-title">已添加字体</div><div id="kkfl-list"></div>
+        <div id="kkfl-scope-note" class="kkfl-muted kkfl-scope-note"></div>
+        <div id="kkfl-weight-scope-note" class="kkfl-muted kkfl-scope-note"></div>
+      </details>
+    </div>
+    <div id="kkfl-library" hidden>
+      <div class="kf-row"><button type="button" id="kkfl-back">‹ 我的字体</button><button type="button" id="kkfl-add">＋ 添加</button></div>
+      <div class="kf-tabs" role="group" aria-label="选择字体用途">
+        <button type="button" id="kkfl-primary">主字体</button>
+        <button type="button" id="kkfl-secondary">备用字体</button>
+      </div>
+      <div id="kkfl-owner"></div>
+      <input type="search" id="kkfl-search" placeholder="搜索名称、字体名或文件名" aria-label="搜索字体">
+      <div id="kkfl-fallback-body" hidden>
+        <div id="kkfl-selected"></div><ol id="kkfl-fallback-list"></ol>
+        <div id="kkfl-fallback-note" role="status"></div>
+      </div>
+      <div id="kkfl-list"></div>
         <div class="kkfl-pagination">
           <label for="kkfl-page-size">每页显示</label>
           <input id="kkfl-page-size" type="number" min="1" max="100" step="1" value="10" aria-label="每页字体数量" />
@@ -726,6 +1084,9 @@ function createUI() {
           <span id="kkfl-page-indicator" aria-live="polite">1 / 1</span>
           <button type="button" id="kkfl-page-next" class="menu_button" aria-label="下一页" title="下一页">›</button>
         </div>
+    </div>
+    <div id="kkfl-new" hidden>
+      <div class="kf-row"><button type="button" id="kkfl-return">‹ 返回收藏</button></div>
         <div class="kkfl-form"><div class="kkfl-title">添加在线 CSS 字体</div>
           <label for="kkfl-remote-name">收藏名称（选填）</label><input id="kkfl-remote-name" type="text" placeholder="默认使用识别出的字体名" />
           <label for="kkfl-remote-family">CSS 字体名（选填）</label><input id="kkfl-remote-family" type="text" placeholder="留空时从 CSS 链接识别" />
@@ -738,45 +1099,82 @@ function createUI() {
           <label class="kkfl-check"><input type="checkbox" id="kkfl-local-variable" /> 这是可变字体（支持 100–900 字重）</label>
           <label for="kkfl-file-weight">普通字体文件的原始字重</label><select id="kkfl-file-weight"><option value="400">400 常规</option><option value="100">100</option><option value="200">200</option><option value="300">300</option><option value="500">500</option><option value="600">600</option><option value="700">700 粗体</option><option value="800">800</option><option value="900">900</option></select>
           <button type="button" id="kkfl-add-local" disabled>添加本地字体</button>
-        </div><div id="kkfl-status" role="status" aria-live="polite"></div>
-        </div>
       </div>
-    </div>`;
+    </div>
+
+    </div></div></div>`;
   host.append(root);
   const language = byId('kkfl-preview-language');
   const customInput = byId('kkfl-custom-sample');
   const preview = byId('kkfl-preview');
   language.value = settings.previewLanguage;
   customInput.value = settings.customSample;
-  customInput.hidden = language.value !== 'custom';
-  function showSample() {
-    if (language.value === 'custom') {
-      const line = document.createElement('div');
-      line.textContent = settings.customSample || PREVIEW_SAMPLES['zh-CN'];
-      preview.replaceChildren(line, document.createTextNode('0123456789'));
-      return;
-    }
-    const codes = language.value === 'all' ? Object.keys(PREVIEW_SAMPLES) : [language.value];
-    const lines = codes.map(code => {
-      const line = document.createElement('div');
-      line.lang = code;
-      line.textContent = PREVIEW_SAMPLES[code];
-      return line;
-    });
-    preview.replaceChildren(...lines, document.createTextNode('0123456789'));
+  function showSample(){
+    const lang=language.value;
+    const codes=lang==='all'?Object.keys(PREVIEW_SAMPLES):[lang];
+    preview.textContent=lang==='custom'?(customInput.value || PREVIEW_SAMPLES['zh-CN']):
+      codes.map(code=>PREVIEW_SAMPLES[code]).join('\n')+'\nAa Bb Cc   0123456789';
+    customInput.hidden=lang!=='custom';
   }
-  language.addEventListener('change', () => {
-    settings.previewLanguage = language.value;
-    customInput.hidden = language.value !== 'custom';
-    save();
-    showSample();
-  });
-  customInput.addEventListener('input', () => {
-    settings.customSample = customInput.value;
-    save();
-    showSample();
-  });
   showSample();
+  language.onchange=()=>{settings.previewLanguage=language.value;if(language.value==="custom")settings.customSample=customInput.value;save();showSample()};
+  customInput.oninput=()=>{settings.previewLanguage="custom";settings.customSample=customInput.value;save();showSample()};
+  const editor=byId('kkfl-editor');
+  byId('kkfl-edit').onclick=()=>{
+    editor.hidden=!editor.hidden;
+    if(!editor.hidden){
+      if(!settings.customSample) customInput.value=preview.textContent;
+      language.value='custom';showSample();customInput.focus();customInput.select();
+    }else{language.value=settings.previewLanguage;showSample()}
+  };
+  byId('kkfl-done').onclick=()=>{
+    if(language.value==='custom') settings.customSample=customInput.value;
+    settings.previewLanguage=language.value;save();editor.hidden=true;showSample();
+  };
+  const more=byId('kkfl-more'), tools=byId('kkfl-tools');
+  function menu(open){tools.hidden=!open;more.setAttribute('aria-expanded',String(open))}
+  more.onclick=()=>menu(tools.hidden);
+  document.addEventListener('click',e=>{
+    if(!tools.hidden && !more.contains(e.target) && (!tools.contains(e.target)||e.target.closest('#kkfl-import,#kkfl-export'))) menu(false);
+  });
+  root.addEventListener('keydown',e=>{if(e.key==='Escape') menu(false)});
+  byId('kkfl-open').onclick=()=>openLibrary(false);
+  byId('kkfl-choose-backup').onclick=()=>openLibrary(true);
+  byId('kkfl-primary').onclick=()=>openLibrary(false);
+  byId('kkfl-secondary').onclick=()=>openLibrary(true);
+  byId('kkfl-search').oninput=()=>{currentPage=1;renderList()};
+  byId('kkfl-back').onclick=()=>showView('main');
+  byId('kkfl-add').onclick=()=>showView(backupMode?'main':'new');
+  byId('kkfl-return').onclick=()=>showView('library');
+  const slider=byId('kkfl-weight'), numeric=byId('kkfl-weight-label');
+  function paint(){
+    slider.style.setProperty('--progress',((Number(slider.value)-100)/8)+'%');
+    byId('kkfl-minus').disabled=+slider.value<=100;
+    byId('kkfl-plus').disabled=+slider.value>=900;
+  }
+  slider.oninput=paint;
+  function commit(value){
+    slider.value=String(validWeight(value));
+    slider.dispatchEvent(new Event('input'));slider.dispatchEvent(new Event('change'));
+  }
+  numeric.onfocus=()=>numeric.select();
+  numeric.onclick=()=>numeric.select();
+  numeric.oninput=()=>{
+    if(numeric.value && numeric.validity.valid){
+      slider.value=numeric.value;
+      paint();
+      updatePreview(Number(numeric.value));
+    }
+  };
+  numeric.onchange=()=>commit(numeric.value||settings.weight);
+  numeric.onblur=()=>{
+    if(!numeric.value || Number(numeric.value)!==settings.weight) commit(numeric.value||settings.weight);
+    else if(+slider.value!==settings.weight) commit(settings.weight);
+  };
+  numeric.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();numeric.blur()}};
+  byId('kkfl-minus').onclick=()=>commit(+slider.value-10);
+  byId('kkfl-plus').onclick=()=>commit(+slider.value+10);
+
   byId('kkfl-export').addEventListener('click', () => { exportCollection().catch(error => info('导出失败：' + error.message, true)); });
   byId('kkfl-import').addEventListener('click', () => byId('kkfl-import-file').click());
   byId('kkfl-import-file').addEventListener('change', async event => {
@@ -860,6 +1258,14 @@ function createUI() {
   byId('kkfl-page-prev').addEventListener('click', () => { currentPage--; renderList(); });
   byId('kkfl-page-next').addEventListener('click', () => { currentPage++; renderList(); });
   byId('kkfl-toggle').addEventListener('change',e=>{settings.enabled=e.target.checked;save();apply().catch(e=>info(e.message,true));renderList();});
+  byId('kkfl-fallback-enabled').addEventListener('change', e => {
+    const item = settings.entries.find(entry => entry.id === settings.activeId);
+    if (!item) return;
+    item.fallback = { enabled: e.target.checked, ids: readFallback(item.fallback)?.ids || [] };
+    save();
+    renderFallback();
+    apply().catch(error => info(error.message, true));
+  });
   byId('kkfl-weight-scope').addEventListener('change', e => {
     settings.weightScope = ['off', 'chat', 'global'].includes(e.target.value) ? e.target.value : 'off';
     updateWeightScopeNote();
@@ -876,7 +1282,7 @@ function createUI() {
   });
   let previewFrame = 0;
   byId('kkfl-weight').addEventListener('input', e => {
-    byId('kkfl-weight-label').textContent = validWeight(e.target.value);
+    byId('kkfl-weight-label').value = validWeight(e.target.value);
     // Coalesce pointer-rate events into a single paint per frame.
     if (previewFrame) return;
     previewFrame = requestAnimationFrame(() => {
@@ -902,7 +1308,7 @@ function createUI() {
       const family=validFamily(byId('kkfl-remote-family').value.trim() || await onlineFamily(url));
       const name=byId('kkfl-remote-name').value.trim() || family;
       const item={id:uuid(),name:name.slice(0,100),family,url,type:'remote'};
-      settings.entries.push(item); settings.activeId=item.id; settings.enabled=true;save();renderList();
+      settings.entries.push(item); settings.activeId=item.id; settings.enabled=true;remember(settings.activeId);save();showView('main');renderList();
       apply().then(()=>info('已添加在线字体。如果显示未变化，请确认 CSS 的真实 font-family 名称。')).catch(e=>info(e.message,true));
       byId('kkfl-remote-name').value='';byId('kkfl-remote-family').value='';byId('kkfl-remote-url').value='';
     } catch(e) {info(e.message,true);} finally { root.inert = false; }
@@ -925,7 +1331,7 @@ function createUI() {
       const item={id,type:'local',name:name.slice(0,100),filename:file.name,variable:byId('kkfl-local-variable').checked,fileWeight:validWeight(byId('kkfl-file-weight').value)};
       await dbAct('readwrite',id,file);
       settings.entries.push(item);
-      settings.activeId=id;settings.enabled=true;save();renderList();await apply();
+      settings.activeId=id;settings.enabled=true;remember(settings.activeId);save();showView('main');renderList();await apply();
       info(`已添加本地字体「${name}」。`);byId('kkfl-local-name').value='';byId('kkfl-local-file').value='';byId('kkfl-local-filename').textContent='未选择文件';
     }catch(e){info(e.message,true);}finally{button.disabled=!byId('kkfl-local-file').files?.length;root.inert=false;}
   });
@@ -957,6 +1363,8 @@ async function boot() {
   }
   for (const [k,v] of Object.entries(DEFAULTS)) if (!(k in settings)) settings[k]=structuredClone(v);
   if(!Array.isArray(settings.entries))settings.entries=[];
+  if(!Array.isArray(settings.recent))settings.recent=[];
+  pruneFallbacks(settings.entries);
   if(!['chat','global','all'].includes(settings.scope))settings.scope='chat';
   if(!['off','chat','global'].includes(settings.weightScope)) settings.weightScope='off';
   if(!['stroke','native'].includes(settings.previewBoldMode))settings.previewBoldMode='stroke';
