@@ -2,7 +2,7 @@
 import { fallbackFor, pruneFallbacks, readFallback } from './fallback.js';
 const EXT_KEY = 'kk_font_library_v1';
 // Keep in sync with manifest.json.
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const DB_NAME = 'kk-st-font-library';
 const STORE = 'fonts';
 const STYLE_ID = 'kk-font-library-applied';
@@ -596,7 +596,23 @@ function renderFallback() {
   toggle.disabled = !item;
   toggle.checked = config?.enabled === true;
   byId('kkfl-count').textContent=!item?'先选主字体':ids.length?ids.length+' 款':'未设置';
-  byId('kkfl-choose-backup').setAttribute('aria-label','管理补充字体，'+byId('kkfl-count').textContent);
+  const summary=byId('kkfl-summary');
+  const disclosure=byId('kkfl-choose-backup');
+  disclosure.setAttribute('aria-label','查看补充字体，'+byId('kkfl-count').textContent);
+  if(summary.dataset.owner!==settings.activeId){
+    summary.dataset.owner=settings.activeId;
+    summary.hidden=true;
+  }
+  disclosure.setAttribute('aria-expanded',String(!summary.hidden));
+  summary.replaceChildren();
+  if(!summary.hidden){
+    for(const id of ids) summary.append(makeEl('li','',byEntryId.get(id).name));
+    if(!ids.length){
+      const hint=makeEl('li','',item?'在「当前字体 → 补充字体」中选择。':'请先选择当前字体。');
+      hint.className='kf-empty';
+      summary.append(hint);
+    }
+  }
   body.hidden=!backupMode;
   if(!backupMode || !item) return;
   byId('kkfl-selected').textContent='已选 · '+ids.length;
@@ -624,9 +640,6 @@ function renderFallback() {
   }
 }
 
-function remember(id) {
-  settings.recent=[id,...(settings.recent||[]).filter(v=>v!==id)].slice(0,3);
-}
 function showView(view) {
   for(const id of ['main','library','new']) byId('kkfl-'+id).hidden=id!==view;
   byId('kkfl-status').textContent='';
@@ -728,11 +741,6 @@ function renderList() {
   list.scrollTop = 0;
   clearThumbnails();
   if(!entries.length) list.append(makeEl('p','',query?'没有匹配的字体':backupMode?'请先在主字体页添加其他字体。':'点击右上角「添加」收藏字体'));
-  const recent=(settings.recent || []).map(id=>entries.find(e=>e.id===id)).filter(Boolean);
-  if(!backupMode && !query && currentPage===1 && recent.length) {
-    list.append(makeEl('h5','','最近使用'));
-    recent.forEach(addRow);
-  }
   if(entries.length) list.append(makeEl('h5','',(query?'搜索结果':'全部收藏')+' · '+entries.length));
   entries.slice(start,start+pageSize).forEach(addRow);
   function addRow(entry) {
@@ -752,7 +760,7 @@ function renderList() {
     }
     pick.onclick=()=>{
       settings.activeId=entry.id; settings.enabled=true;
-      remember(entry.id); save(); showView('main'); renderList();
+      save(); showView('main'); renderList();
       apply().catch(e=>info(e.message,true));
     };
     const menu=makeEl('button','','···',{type:'button','aria-label':'管理 '+entry.name,'aria-expanded':'false'});
@@ -1024,11 +1032,12 @@ function createUI() {
       <button type="button" class="kf-row" id="kkfl-open">当前字体<span id="kkfl-current"></span><span class="kf-arrow"></span></button>
       <div class="kf-row" id="kkfl-fallback">
         <label>补充字体<input id="kkfl-fallback-enabled" class="kf-switch" type="checkbox"></label>
-        <button type="button" id="kkfl-choose-backup"><span id="kkfl-count"></span><span class="kf-arrow"></span></button>
+        <button type="button" id="kkfl-choose-backup" aria-expanded="false" aria-controls="kkfl-summary"><span id="kkfl-count"></span><span class="kf-arrow"></span></button>
       </div>
+      <ol id="kkfl-summary" hidden></ol>
       <div class="kf-preview">
         <div id="kkfl-preview"></div>
-        <button type="button" id="kkfl-edit" aria-label="编辑预览文字"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 16 17 3q1-1 2 0l2 2q1 1 0 2L8 20l-5 1zM15 5l4 4"/></svg></button>
+        <button type="button" id="kkfl-edit" aria-label="预览文字及字重设置" title="预览文字及字重设置"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 16 17 3q1-1 2 0l2 2q1 1 0 2L8 20l-5 1zM15 5l4 4"/></svg></button>
       </div>
       <div id="kkfl-editor" hidden>
           <select id="kkfl-preview-language" aria-label="预览语言" title="预览语言">
@@ -1038,17 +1047,6 @@ function createUI() {
                       <option value="custom">自定义</option>
           </select>
         <textarea id="kkfl-custom-sample" rows="3" placeholder="输入预览文字" aria-label="自定义预览"></textarea>
-        <button type="button" id="kkfl-done">完成</button>
-      </div>
-      <div class="kf-row kf-weight"><label for="kkfl-weight">字重</label>
-        <button type="button" id="kkfl-minus" aria-label="减小字重">−</button>
-        <input id="kkfl-weight-label" type="number" inputmode="numeric" min="100" max="900" aria-label="直接输入字重，100 到 900" title="直接输入字重（100–900）">
-        <button type="button" id="kkfl-plus" aria-label="增大字重">＋</button>
-      </div>
-        <div class="kkfl-range-wrap"><span id="kkfl-weight-mark" class="kkfl-weight-mark" hidden></span><input type="range" id="kkfl-weight" min="100" max="900" step="1" value="400" /></div>
-      <label class="kf-row">应用范围<select id="kkfl-scope"><option value="chat">聊天与角色名</option><option value="global">主要界面</option><option value="all">全覆盖</option></select><span class="kf-arrow"></span></label>
-      <label class="kf-row">字重范围<select id="kkfl-weight-scope"><option value="off">仅预览</option><option value="chat">聊天正文</option><option value="global">整个界面</option></select><span class="kf-arrow"></span></label>
-      <details><summary class="kf-row">高级设置<span class="kf-arrow"></span></summary>
         <span id="kkfl-weight-chip" hidden></span>
         <div id="kkfl-weight-hint" class="kkfl-muted"></div>
         <div class="kkfl-bold-mode-row" id="kkfl-bold-mode-row" hidden>
@@ -1058,9 +1056,22 @@ function createUI() {
             <option value="native">浏览器原生合成</option>
           </select>
         </div>
-        <div id="kkfl-scope-note" class="kkfl-muted kkfl-scope-note"></div>
-        <div id="kkfl-weight-scope-note" class="kkfl-muted kkfl-scope-note"></div>
-      </details>
+        <button type="button" id="kkfl-done">完成</button>
+      </div>
+      <div class="kf-row kf-weight"><label for="kkfl-weight">字重</label>
+        <button type="button" id="kkfl-minus" aria-label="减小字重">−</button>
+        <input id="kkfl-weight-label" type="number" inputmode="numeric" min="100" max="900" aria-label="直接输入字重，100 到 900" title="直接输入字重（100–900）">
+        <button type="button" id="kkfl-plus" aria-label="增大字重">＋</button>
+      </div>
+        <div class="kkfl-range-wrap"><span id="kkfl-weight-mark" class="kkfl-weight-mark" hidden></span><input type="range" id="kkfl-weight" min="100" max="900" step="1" value="400" /></div>
+      <div class="kf-scope-line"><div class="kf-scope-title"><label for="kkfl-scope">应用范围</label><button type="button" class="kf-info" aria-label="应用范围说明" aria-expanded="false" aria-controls="kkfl-scope-note">ⓘ</button></div>
+      <label class="kf-row"><select id="kkfl-scope"><option value="chat">聊天与角色名</option><option value="global">主要界面</option><option value="all">全覆盖</option></select><span class="kf-arrow"></span></label>
+      </div>
+        <div hidden id="kkfl-scope-note" class="kkfl-muted kkfl-scope-note"></div>
+      <div class="kf-scope-line"><div class="kf-scope-title"><label for="kkfl-weight-scope">字重范围</label><button type="button" class="kf-info" aria-label="字重范围说明" aria-expanded="false" aria-controls="kkfl-weight-scope-note">ⓘ</button></div>
+      <label class="kf-row"><select id="kkfl-weight-scope"><option value="off">仅预览</option><option value="chat">聊天正文</option><option value="global">整个界面</option></select><span class="kf-arrow"></span></label>
+      </div>
+        <div hidden id="kkfl-weight-scope-note" class="kkfl-muted kkfl-scope-note"></div>
     </div>
     <div id="kkfl-library" hidden>
       <div class="kf-row"><button type="button" id="kkfl-back">‹ 我的字体</button><button type="button" id="kkfl-add">＋ 添加</button></div>
@@ -1104,6 +1115,13 @@ function createUI() {
 
     </div></div></div>`;
   host.append(root);
+  for(const button of root.querySelectorAll('.kf-info')){
+    const note=byId(button.getAttribute('aria-controls'));
+    button.onclick=()=>{
+      note.hidden=!note.hidden;
+      button.setAttribute('aria-expanded',String(!note.hidden));
+    };
+  }
   const language = byId('kkfl-preview-language');
   const customInput = byId('kkfl-custom-sample');
   const preview = byId('kkfl-preview');
@@ -1139,7 +1157,11 @@ function createUI() {
   });
   root.addEventListener('keydown',e=>{if(e.key==='Escape') menu(false)});
   byId('kkfl-open').onclick=()=>openLibrary(false);
-  byId('kkfl-choose-backup').onclick=()=>openLibrary(true);
+  byId('kkfl-choose-backup').onclick=()=>{
+    const summary=byId('kkfl-summary');
+    summary.hidden=!summary.hidden;
+    renderFallback();
+  };
   byId('kkfl-primary').onclick=()=>openLibrary(false);
   byId('kkfl-secondary').onclick=()=>openLibrary(true);
   byId('kkfl-search').oninput=()=>{currentPage=1;renderList()};
@@ -1308,7 +1330,7 @@ function createUI() {
       const family=validFamily(byId('kkfl-remote-family').value.trim() || await onlineFamily(url));
       const name=byId('kkfl-remote-name').value.trim() || family;
       const item={id:uuid(),name:name.slice(0,100),family,url,type:'remote'};
-      settings.entries.push(item); settings.activeId=item.id; settings.enabled=true;remember(settings.activeId);save();showView('main');renderList();
+      settings.entries.push(item); settings.activeId=item.id; settings.enabled=true;save();showView('main');renderList();
       apply().then(()=>info('已添加在线字体。如果显示未变化，请确认 CSS 的真实 font-family 名称。')).catch(e=>info(e.message,true));
       byId('kkfl-remote-name').value='';byId('kkfl-remote-family').value='';byId('kkfl-remote-url').value='';
     } catch(e) {info(e.message,true);} finally { root.inert = false; }
@@ -1331,7 +1353,7 @@ function createUI() {
       const item={id,type:'local',name:name.slice(0,100),filename:file.name,variable:byId('kkfl-local-variable').checked,fileWeight:validWeight(byId('kkfl-file-weight').value)};
       await dbAct('readwrite',id,file);
       settings.entries.push(item);
-      settings.activeId=id;settings.enabled=true;remember(settings.activeId);save();showView('main');renderList();await apply();
+      settings.activeId=id;settings.enabled=true;save();showView('main');renderList();await apply();
       info(`已添加本地字体「${name}」。`);byId('kkfl-local-name').value='';byId('kkfl-local-file').value='';byId('kkfl-local-filename').textContent='未选择文件';
     }catch(e){info(e.message,true);}finally{button.disabled=!byId('kkfl-local-file').files?.length;root.inert=false;}
   });
@@ -1363,7 +1385,6 @@ async function boot() {
   }
   for (const [k,v] of Object.entries(DEFAULTS)) if (!(k in settings)) settings[k]=structuredClone(v);
   if(!Array.isArray(settings.entries))settings.entries=[];
-  if(!Array.isArray(settings.recent))settings.recent=[];
   pruneFallbacks(settings.entries);
   if(!['chat','global','all'].includes(settings.scope))settings.scope='chat';
   if(!['off','chat','global'].includes(settings.weightScope)) settings.weightScope='off';

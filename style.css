@@ -22,7 +22,7 @@
 }
 #kk-font-library-panel #kkfl-current{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font-weight:400}
 #kk-font-library-panel .kf-arrow{width:9px;height:9px;flex:none;transform:rotate(-45deg);border:solid currentColor;border-width:0 1.6px 1.6px 0;margin:0 6px 0 2px;opacity:.8;pointer-events:none}
-#kk-font-library-panel :is(details[open] summary,label) .kf-arrow{transform:rotate(45deg);margin-bottom:4px}
+#kk-font-library-panel label .kf-arrow{transform:rotate(45deg);margin-bottom:4px}
 #kk-font-library-panel summary::-webkit-details-marker{display:none}
 #kk-font-library-panel label.kf-row{position:relative}
 #kk-font-library-panel label.kf-row select{
@@ -33,11 +33,11 @@
 #kk-font-library-panel select option{background:var(--SmartThemeBlurTintColor,Canvas);color:var(--SmartThemeBodyColor,CanvasText)}
 #kk-font-library-panel .kf-switch{position:absolute!important;opacity:0!important;width:1px!important;height:1px!important;pointer-events:none}
 #kk-font-library-panel label:has(>.kf-switch)::after{
-  content:"";width:32px;height:18px;flex:none;border-radius:24px;
-  background:radial-gradient(circle at 9px 50%,white 6.5px,transparent 7.5px),color-mix(in srgb,currentColor 28%,transparent);
+  content:"";width:26px;height:15px;flex:none;border-radius:24px;
+  background:radial-gradient(circle at 7.5px 50%,white 5px,transparent 6px),color-mix(in srgb,currentColor 28%,transparent);
 }
 #kk-font-library-panel label:has(>.kf-switch:checked)::after{
-  background:radial-gradient(circle at 23px 50%,white 6.5px,transparent 7.5px),var(--kf-accent);
+  background:radial-gradient(circle at 18.5px 50%,white 5px,transparent 6px),var(--kf-accent);
 }
 #kk-font-library-panel label:has(>.kf-switch:focus-visible)::after{outline:2px solid currentColor;outline-offset:2px}
 #kk-font-library-panel label:has(>.kf-switch:disabled){opacity:.5;cursor:default}
@@ -51,9 +51,9 @@
 #kkfl-weight-label::-webkit-inner-spin-button{appearance:none}
 #kk-font-library-panel .kkfl-range-wrap{position:relative;padding:0 3px 10px;border-bottom:1px solid var(--kf-line)}
 #kk-font-library-panel #kkfl-weight{display:block;width:100%;height:30px;margin:0;padding:0!important;appearance:none;border:0!important;box-shadow:none!important;background:transparent!important;accent-color:var(--kf-accent);cursor:pointer}
-#kkfl-weight::-webkit-slider-runnable-track{height:5px!important;border-radius:8px;background:linear-gradient(to right,var(--kf-accent) var(--progress),var(--kf-line) var(--progress))!important}
-#kk-font-library-panel #kkfl-weight::-webkit-slider-thumb{appearance:none!important;width:18px!important;height:18px!important;border-radius:50%!important;margin-top:-6.5px!important;background:white!important;border:2px solid var(--kf-accent)!important;box-shadow:none!important}
-#kkfl-weight-mark{position:absolute;left:calc(12px + (100% - 24px)*var(--kkfl-p));top:20px;height:5px;border-left:1px solid currentColor;opacity:.5;pointer-events:none}
+#kkfl-weight::-webkit-slider-runnable-track{height:2px!important;border-radius:8px;background:linear-gradient(to right,var(--kf-accent) var(--progress),var(--kf-line) var(--progress))!important}
+#kk-font-library-panel #kkfl-weight::-webkit-slider-thumb{appearance:none!important;width:12px!important;height:12px!important;border-radius:50%!important;margin-top:-5px!important;background:white!important;border:1px solid var(--kf-accent)!important;box-shadow:none!important}
+#kkfl-weight-mark{position:absolute;left:calc(9px + (100% - 18px)*var(--kkfl-p));top:20px;height:5px;border-left:1px solid currentColor;opacity:.5;pointer-events:none}
 #kkfl-fallback-list{list-style:none;margin:0;padding:0}
 #kkfl-fallback-list li,.kkfl-root .kkfl-pagination,.kkfl-root .kkfl-check,.kkfl-root .kkfl-actions{display:flex;align-items:center;gap:8px}
 #kkfl-fallback-list li{border-bottom:1px solid var(--kf-line);min-height:40px}
@@ -68,7 +68,7 @@
 #kkfl-tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--kf-soft);font-size:.88em;padding:6px;border-radius:8px}
 #kkfl-version{width:100%;padding-inline:6px}
 #kk-font-library-panel :is(.kkfl-muted,small,#kkfl-weight-chip,#kkfl-status){font-size:.85em;opacity:.8;overflow-wrap:anywhere}
-#kkfl-status:not(:empty),#kk-font-library-panel details .kkfl-muted{padding:7px 0}
+#kkfl-status:not(:empty),#kk-font-library-panel .kkfl-scope-note,#kk-font-library-panel .kkfl-weight-scope-note{padding:7px 0}
 #kkfl-status.error{color:var(--SmartThemeQuoteColor)}
 #kk-font-library-panel :is(.kkfl-form,#kkfl-editor,.kkfl-bold-mode-row){display:grid;gap:7px;padding:12px 0}
 #kk-font-library-panel :is(.kkfl-form,#kkfl-editor,.kkfl-bold-mode-row) :is(textarea,select,input:not([type=checkbox]),button),#kk-font-library-panel #kkfl-search{
@@ -137,7 +137,7 @@
 #kk-font-library-panel #kkfl-fallback-note{margin-top:7px}
 
 
-#kk-font-library-panel #kkfl-fallback label{padding-right:12px}
+#kk-font-library-panel #kkfl-fallback label{padding-right:18px}
 
 /* Let SillyTavern set the collapsed header height and spacing. */
 #kk-font-library-panel button#kkfl-more {height:28px;min-height:28px;top:-1px}
@@ -160,7 +160,7 @@
   #kk-font-library-panel .kkfl-pagination{display:grid;grid-template-columns:auto auto auto 1fr auto auto auto;gap:3px;align-items:center}
   #kk-font-library-panel #kkfl-page-size{width:3em;padding-inline:2px;text-align:center}
   #kk-font-library-panel .kkfl-pagination button{padding:0;margin:0}
-  #kk-font-library-panel #kkfl-fallback label{padding-right:4px;gap:7px}
+  #kk-font-library-panel #kkfl-fallback label{padding-right:10px;gap:7px}
 }
 @container (max-width: 298px) {
   #kk-font-library-panel .kkfl-pagination{display:grid;grid-template-columns:auto auto auto 1fr;gap:4px}
@@ -173,3 +173,30 @@
   #kk-font-library-panel #kkfl-preview{font-size:1.06em}
   #kk-font-library-panel #kkfl-fallback-list li{gap:4px}
 }
+
+#kk-font-library-panel .kf-scope-line{display:flex;align-items:center;border-bottom:1px solid var(--kf-line)}
+#kk-font-library-panel .kf-scope-title{display:flex;align-items:center;flex:none;white-space:nowrap}
+#kk-font-library-panel .kf-scope-title label{font:inherit;margin:0}
+#kk-font-library-panel .kf-scope-line label.kf-row{border:0;flex:1;justify-content:flex-end}
+#kk-font-library-panel .kf-scope-line label.kf-row select{max-width:100%;width:100%;font-size:inherit!important}
+#kk-font-library-panel .kf-info{opacity:.55;font:normal .92em Arial,sans-serif;padding:0;width:30px;min-height:38px}
+#kk-font-library-panel .kf-info[aria-expanded=true]{opacity:1;color:var(--kf-accent)}
+@media (max-width:768px),(pointer:coarse){
+  #kk-font-library-panel .kf-arrow{width:6px;height:6px;border-width:0 1px 1px 0;opacity:.6}
+  #kk-font-library-panel .kf-weight{gap:0;padding-block:0}
+  #kk-font-library-panel .kf-weight button{position:relative;width:36px;min-height:42px;border:none;font-size:1em!important;background:transparent}
+  #kk-font-library-panel .kf-weight button::before{content:"";position:absolute;inset:8px 5px;border:1px solid var(--kf-line);border-radius:6px;pointer-events:none}
+  #kk-font-library-panel .kf-weight #kkfl-weight-label{height:27px;width:3.1em;font-size:1em!important;padding:0!important;line-height:1.2}
+  #kk-font-library-panel .kf-weight #kkfl-weight-label:focus{font-size:max(1em,16px)!important}
+  #kk-font-library-panel .kf-scope-line label.kf-row select{padding-right:21px!important}
+}
+
+
+#kk-font-library-panel #kkfl-weight::-moz-range-track{height:2px;background:var(--kf-line)}
+#kk-font-library-panel #kkfl-weight::-moz-range-progress{height:2px;background:var(--kf-accent)}
+#kk-font-library-panel #kkfl-weight::-moz-range-thumb{width:10px;height:10px;background:white;border:1px solid var(--kf-accent);border-radius:50%}
+#kk-font-library-panel #kkfl-choose-backup[aria-expanded=true] .kf-arrow{transform:rotate(45deg);margin-bottom:4px}
+#kk-font-library-panel #kkfl-summary{margin:5px 0 0;padding:4px 12px;background:var(--kf-soft);border-radius:7px;list-style:none;counter-reset:kf-order;font-size:.92em}
+#kkfl-summary li{display:flex;align-items:baseline;gap:10px;padding:4px 0;overflow-wrap:anywhere}
+#kkfl-summary li:not(.kf-empty)::before{counter-increment:kf-order;content:counter(kf-order,decimal-leading-zero);opacity:.6;font-size:.9em;font-variant-numeric:tabular-nums}
+#kkfl-summary .kf-empty{opacity:.75}
