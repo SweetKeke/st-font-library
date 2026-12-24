@@ -63,10 +63,15 @@
 #kk-font-library-panel .kf-target{background:var(--kf-soft);outline:1px dashed var(--kf-accent)}
 
 #kkfl-fallback-body{border-bottom:1px solid var(--kf-line)}
-#kk-font-library-panel #kkfl-more{position:absolute;right:32px;top:0;letter-spacing:3px;width:42px;z-index:2}
+#kk-font-library-panel .inline-drawer-header:has(.inline-drawer-icon.down) #kkfl-more{display:none}
+#kk-font-library-panel .inline-drawer-header b{margin-right:auto}
 #kkfl-update-badge{position:absolute;top:4px;right:2px;background:var(--kf-accent);width:7px;height:7px;border-radius:50%}
-#kkfl-tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--kf-soft);font-size:.88em;padding:6px;border-radius:8px}
-#kkfl-version{width:100%;padding-inline:6px}
+#kkfl-tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--kf-soft);font-size:.94em;margin:4px 0 6px;padding:6px;border-radius:8px}
+#kk-font-library-panel #kkfl-tools button{padding-inline:4px}
+@container (max-width:300px){
+  #kkfl-tools{font-size:min(.94em,5.4cqi);padding-inline:3px}
+}
+#kk-font-library-panel #kkfl-version{width:100%;padding-inline:4px;font-size:.9em;opacity:.75}
 #kk-font-library-panel :is(.kkfl-muted,small,#kkfl-weight-chip,#kkfl-status){font-size:.85em;opacity:.8;overflow-wrap:anywhere}
 #kkfl-status:not(:empty),#kk-font-library-panel .kkfl-scope-note,#kk-font-library-panel .kkfl-weight-scope-note{padding:7px 0}
 #kkfl-status.error{color:var(--SmartThemeQuoteColor)}
@@ -104,7 +109,7 @@
 #kk-font-library-panel .kkfl-entry > .kkfl-pick + button,
 #kk-font-library-panel button#kkfl-more {
   display:flex; align-items:center; justify-content:center; align-self:center; gap:0;
-  width:42px; height:40px; padding:0!important;
+  position:relative; flex:none; width:42px; height:28px; min-height:0; margin:0 8px; padding:0!important;
   font-size:0!important; letter-spacing:0!important; line-height:0!important;
   white-space:nowrap!important; border-radius:8px;
 }
@@ -129,11 +134,15 @@
 #kk-font-library-panel #kkfl-fallback label{display:flex;align-items:center;gap:10px;margin:0;cursor:pointer;min-height:44px;flex:none}
 #kk-font-library-panel #kkfl-choose-backup{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0;flex:1;min-height:44px}
 #kkfl-fallback:not(:has(input:checked)) #kkfl-count{opacity:.56}
-#kk-font-library-panel .kf-tabs{display:grid;grid-template-columns:1fr 1fr;background:color-mix(in srgb,currentColor 5%,transparent);border-radius:10px;padding:3px;margin:12px 0 2px}
+#kk-font-library-panel .kf-tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:color-mix(in srgb,currentColor 5%,transparent);border-radius:10px;padding:3px;margin:12px 0 2px}
 #kk-font-library-panel .kf-tabs button{border-radius:8px;font-size:.94em}
 #kk-font-library-panel .kf-tabs button[aria-pressed=true]{background:color-mix(in srgb,var(--kf-accent) 18%,transparent);font-weight:600}
 #kkfl-owner,#kkfl-selected{font-size:.85em;opacity:.8;margin-top:10px;overflow-wrap:anywhere}
-#kkfl-selected{margin:3px 0 5px;font-weight:600}
+#kkfl-selected{display:flex;justify-content:space-between;align-items:center;margin:8px 0 2px;font-weight:600}
+#kkfl-selected span{margin-right:44px;font-weight:400}
+#kk-font-library-panel .kf-follow{display:flex;align-items:center;justify-content:center;position:relative;width:3.4em;min-height:40px;flex:none;cursor:pointer;margin:0}
+#kk-font-library-panel #kkfl-fallback-list li button:last-child{width:36px;margin:0}
+#kkfl-follow-help{font-size:.85em;opacity:.8;margin-top:8px;line-height:1.55}
 #kk-font-library-panel .kf-option{display:block}
 #kk-font-library-panel .kf-option .kkfl-pick{display:block;position:relative;width:100%;padding-left:34px}
 #kk-font-library-panel .kf-option .kkfl-pick::before{position:absolute;left:7px;top:50%;transform:translateY(-50%);box-sizing:border-box;content:"";width:17px;height:17px;border-radius:50%;border:1px solid color-mix(in srgb,currentColor 38%,transparent)}
@@ -144,8 +153,6 @@
 
 #kk-font-library-panel #kkfl-fallback label{padding-right:18px}
 
-/* Let SillyTavern set the collapsed header height and spacing. */
-#kk-font-library-panel button#kkfl-more {height:28px;min-height:28px;top:-1px}
 #kk-font-library-panel .kkfl-content {container-type:inline-size;overflow-wrap:anywhere}
 #kk-font-library-panel .kkfl-file-picker {display:grid;gap:5px}
 #kk-font-library-panel #kkfl-local-filename {overflow-wrap:anywhere}
@@ -177,6 +184,7 @@
   #kk-font-library-panel .kf-preview{padding-inline-start:9px}
   #kk-font-library-panel #kkfl-preview{font-size:1.06em}
   #kk-font-library-panel #kkfl-fallback-list li{gap:4px}
+  #kkfl-selected span{margin-right:40px}
 }
 
 #kk-font-library-panel .kf-scope-line{display:flex;align-items:center;border-bottom:1px solid var(--kf-line)}

@@ -23,6 +23,7 @@ const SAFETY_MS = 60 * 1000;
 const DEFAULTS = {
   entries: [],
   activeId: '',
+  followIds: [],
   enabled: true,
   weight: 400,
   weightScope: 'off',
@@ -107,6 +108,7 @@ function localSig(settings) {
   return JSON.stringify({
     entries: (settings.entries || []).map(e => [e.id, e.type, e.name, e.url || e.filename || '', e.family || '', readFallback(e.fallback) || null]),
     activeId: settings.activeId,
+    followIds: settings.followIds || [],
     enabled: settings.enabled,
     weight: settings.weight,
     weightScope: settings.weightScope,
@@ -117,6 +119,7 @@ function localSig(settings) {
 function pickPrefs(settings) {
   return {
     activeId: settings.activeId || '',
+    followIds: settings.followIds || [],
     enabled: settings.enabled !== false,
     weight: settings.weight,
     weightScope: settings.weightScope,
@@ -131,6 +134,7 @@ function cleanPrefs(prefs) {
   const out = {};
   if (!prefs || typeof prefs !== 'object') return out;
   if (typeof prefs.activeId === 'string') out.activeId = prefs.activeId;
+  if (Array.isArray(prefs.followIds)) out.followIds = prefs.followIds;
   if (typeof prefs.enabled === 'boolean') out.enabled = prefs.enabled;
   if (Number.isFinite(Number(prefs.weight))) out.weight = Number(prefs.weight);
   if (['off', 'chat', 'global'].includes(prefs.weightScope)) out.weightScope = prefs.weightScope;
@@ -291,7 +295,7 @@ function restoreBindings(entries, previous, mergeLocal) {
     }
   }
   pruneFallbacks(entries);
-  return recovered;
+  return { recovered, remap };
 }
 
 async function applyIndex(index, mergeLocal) {
@@ -303,8 +307,11 @@ async function applyIndex(index, mergeLocal) {
       if (!entries.some(e => e.id === old.id || sameSource(old, e))) entries.push({ ...old });
     }
   }
-  const recovered = restoreBindings(entries, oldEntries, mergeLocal);
+  const { recovered, remap } = restoreBindings(entries, oldEntries, mergeLocal);
   const settings = { ...DEFAULTS, ...(previous || {}), entries, ...cleanPrefs(index.prefs) };
+  const useLocal = Array.isArray(previous?.followIds) && (mergeLocal || !Array.isArray(index.prefs?.followIds));
+  const ids = useLocal ? previous.followIds : settings.followIds;
+  settings.followIds = fallbackFor({enabled:true, ids}, '', new Set(entries.map(e=>e.id)), useLocal ? remap : null)?.ids || [];
   if (!settings.entries.some(entry => entry.id === settings.activeId)) {
     settings.activeId = settings.entries[0] ? settings.entries[0].id : '';
   }
@@ -315,7 +322,7 @@ async function applyIndex(index, mergeLocal) {
   state = { pending, stamp: index.updatedAt || '', sig: localSig(settings), files: index.entries.map(e => e.file).filter(Boolean) };
   saveState();
   log(`已从文件夹读取：${entries.length} 条${fonts ? `、补了 ${fonts} 个字体文件` : ''}`);
-  return { changed, recovered };
+  return { changed, recovered: recovered || (useLocal && settings.followIds.length > 0) };
 }
 
 async function push() {

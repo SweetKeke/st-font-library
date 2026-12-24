@@ -2,7 +2,7 @@
 import { fallbackFor, pruneFallbacks, readFallback } from './fallback.js';
 const EXT_KEY = 'kk_font_library_v1';
 // Keep in sync with manifest.json.
-const VERSION = '2.0.1';
+const VERSION = '2.1.0';
 const DB_NAME = 'kk-st-font-library';
 const STORE = 'fonts';
 const STYLE_ID = 'kk-font-library-applied';
@@ -13,7 +13,7 @@ const PREVIEW_SAMPLES = {
   en: '“Still awake?” The quick brown fox jumps over the lazy dog!',
   ko: '창가에 달빛이 비쳤다. “그 편지, 아직 기억해?”',
 };
-const DEFAULTS = { entries: [], activeId: '', enabled: true, weight: 400, weightScope: 'off', scope: 'chat', pageSize: 10, previewBoldMode: 'stroke', previewLanguage: 'zh-CN', customSample: '' };
+const DEFAULTS = { entries: [], followIds: [], activeId: '', enabled: true, weight: 400, weightScope: 'off', scope: 'chat', pageSize: 10, previewBoldMode: 'stroke', previewLanguage: 'zh-CN', customSample: '' };
 let settings, save;
 let currentPage = 1;
 let storageKey;
@@ -538,7 +538,7 @@ async function apply() {
   updateScopeNote();
   updatePreview();
   const byEntryId = new Map(settings.entries.map(entry => [entry.id, entry]));
-  const fallback = fallbackFor(item.fallback, item.id, byEntryId);
+  const fallback = fallbackFor(pairing(item), item.id, byEntryId);
   if (fallback?.enabled && fallback.ids.length) {
     setFallbackNote('正在加载补充字体…');
     const results = Array(fallback.ids.length);
@@ -590,7 +590,25 @@ function openLibrary(backup) {
   byId('kkfl-search').value='';
   showView('library');
 }
+// Untouched fonts inherit live defaults. Editing a pairing keeps it local.
+function pairing(item) {
+  if (!item) return;
+  const local = readFallback(item.fallback);
+  if (local) return local;
+  const ids = settings.followIds.filter(id => id !== item.id);
+  return ids.length ? {enabled: true, ids} : undefined;
+}
+
+// Preserve the positions of other followed fonts outside this pairing.
+function orderFollowing(ids) {
+  const shared = new Set(settings.followIds);
+  const ordered = ids.filter(id => shared.has(id));
+  const visible = new Set(ordered);
+  let i = 0;
+  settings.followIds = settings.followIds.map(id => visible.has(id) ? ordered[i++] : id);
+}
 function saveBackup(item,ids){
+  if (pairing(item)?.ids.length === ids.length) orderFollowing(ids);
   const enabled=item.fallback?.enabled ?? true;
   item.fallback={enabled,ids};
   save();
@@ -604,7 +622,7 @@ function renderFallback() {
   const body = byId('kkfl-fallback-body');
   const item = settings.entries.find(entry => entry.id === settings.activeId);
   const byEntryId = new Map(settings.entries.map(entry => [entry.id, entry]));
-  const config = item && fallbackFor(item.fallback, item.id, byEntryId);
+  const config = item && fallbackFor(pairing(item), item.id, byEntryId);
   const ids = config?.ids || [];
   toggle.disabled = !item;
   toggle.checked = config?.enabled === true;
@@ -628,7 +646,10 @@ function renderFallback() {
   }
   body.hidden=!backupMode;
   if(!backupMode || !item) return;
-  byId('kkfl-selected').textContent='已选 · '+ids.length;
+  const selected = byId('kkfl-selected');
+  selected.textContent = '已选 · ' + ids.length;
+  if (ids.length) selected.append(makeEl('span', '', '跟随切换'));
+  byId('kkfl-follow-help').hidden = !ids.length;
   byId('kkfl-owner').textContent='当前主字体：'+item.name;
   byId('kkfl-fallback-note').textContent=!settings.enabled?'启用字体覆盖后生效。':!ids.length?'在下方勾选，可多选。':!toggle.checked?'搭配已保留，回到主面板打开补充字体即可生效。':fallbackNote;
   const change = (nextIds, focusIndex) => {
@@ -648,7 +669,24 @@ function renderFallback() {
       change(next,Math.min(index,next.length-1));
       if(!next.length) byId('kkfl-search')?.focus();
     };
-    line.append(remove);
+    const follow = makeEl('label');
+    follow.className = 'kf-follow';
+    const input = makeEl('input', '', null, {
+      type: 'checkbox', role: 'switch', 'aria-label': entry.name + ' 跟随切换',
+      'aria-describedby': 'kkfl-follow-help'
+    });
+    input.className = 'kf-switch';
+    input.checked = settings.followIds.includes(id);
+    input.onchange = () => {
+      // Changing the default must not remove the font being used right now.
+      item.fallback ??= config;
+      if (input.checked) settings.followIds.push(id);
+      else settings.followIds = settings.followIds.filter(value => value !== id);
+      orderFollowing(ids);
+      save();
+    };
+    follow.append(input);
+    line.append(follow, remove);
     list.append(line);
   }
 }
@@ -744,7 +782,7 @@ function renderList() {
   byId('kkfl-secondary').disabled=!owner;
   byId('kkfl-owner').hidden=!backupMode;
   byId('kkfl-add').textContent=backupMode?'完成':'＋ 添加';
-  const selected=readFallback(owner?.fallback)?.ids || [];
+  const selected=pairing(owner)?.ids || [];
   const query=byId('kkfl-search').value.trim().toLowerCase();
   const entries=settings.entries.filter(e=>(!backupMode || e!==owner) && [e.name,e.family,e.filename].some(v=>v?.toLowerCase().includes(query)));
   const totalPages=Math.max(1,Math.ceil(entries.length/pageSize));
@@ -792,9 +830,10 @@ function renderList() {
       if (!confirm(`删除字体「${entry.name}」？`)) return;
       if (entry.type==='local') { try { await dbAct('readwrite', entry.id); } catch (e) { info('删除本地文件失败：'+e.message, true); return; } }
       const active = settings.entries.find(x => x.id === settings.activeId);
-      const affectsActive = active?.id === entry.id || readFallback(active?.fallback)?.ids.includes(entry.id);
+      const affectsActive = active?.id === entry.id || pairing(active)?.ids.includes(entry.id);
       update(() => {
         settings.entries = settings.entries.filter(x => x.id !== entry.id);
+        settings.followIds = settings.followIds.filter(id => id !== entry.id);
         pruneFallbacks(settings.entries);
         if (settings.activeId === entry.id) settings.activeId = '';
       });
@@ -878,6 +917,7 @@ async function exportCollection() {
     entries,
     prefs: {
       activeId: settings.activeId,
+      followIds: settings.followIds,
       enabled: settings.enabled,
       weight: settings.weight,
       weightScope: settings.weightScope,
@@ -1010,6 +1050,10 @@ async function importCollection(file) {
   if (['chat', 'global', 'all'].includes(prefs.scope)) settings.scope = prefs.scope;
   if (prefs.pageSize !== undefined) settings.pageSize = Math.max(1, Math.min(100, Math.round(Number(prefs.pageSize) || 10)));
   if (['stroke', 'native'].includes(prefs.previewBoldMode)) settings.previewBoldMode = prefs.previewBoldMode;
+  if (Array.isArray(prefs.followIds)) {
+    const ids = fallbackFor({enabled:true, ids:prefs.followIds}, '', known, remap).ids;
+    if (!prefs.followIds.length || ids.length) settings.followIds = ids;
+  }
   if (remap.has(prefs.activeId)) settings.activeId = remap.get(prefs.activeId);
   if (!settings.activeId && settings.entries.length) settings.activeId = settings.entries[0].id;
   save();
@@ -1030,9 +1074,10 @@ function createUI() {
   const root=makeEl('div',PANEL_ID); root.className='kkfl-root';
   root.innerHTML=`
 <div class="inline-drawer">
-  <div class="inline-drawer-toggle inline-drawer-header"><b>字体收藏夹</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
-  <div class="inline-drawer-content"><div class="kkfl-content">
+  <div class="inline-drawer-toggle inline-drawer-header"><b>字体收藏夹</b>
     <button type="button" id="kkfl-more" aria-label="字体管理" aria-expanded="false">•••<span id="kkfl-update-badge" hidden></span></button>
+    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
+  <div class="inline-drawer-content"><div class="kkfl-content">
     <div id="kkfl-tools" hidden>
       <small id="kkfl-version"></small>
       <button type="button" id="kkfl-import">导入收藏</button><input id="kkfl-import-file" type="file" accept=".json,application/json" hidden>
@@ -1096,6 +1141,7 @@ function createUI() {
       <input type="search" id="kkfl-search" placeholder="搜索名称、字体名或文件名" aria-label="搜索字体">
       <div id="kkfl-fallback-body" hidden>
         <div id="kkfl-selected"></div><ol id="kkfl-fallback-list"></ol>
+        <div id="kkfl-follow-help">未设置搭配的主字体会沿用开启跟随的字体。</div>
         <div id="kkfl-fallback-note" role="status"></div>
       </div>
       <div id="kkfl-list"></div>
@@ -1164,7 +1210,7 @@ function createUI() {
   };
   const more=byId('kkfl-more'), tools=byId('kkfl-tools');
   function menu(open){tools.hidden=!open;more.setAttribute('aria-expanded',String(open))}
-  more.onclick=()=>menu(tools.hidden);
+  more.onclick=e=>{ e.stopPropagation(); menu(tools.hidden); };
   document.addEventListener('click',e=>{
     if(!tools.hidden && !more.contains(e.target) && (!tools.contains(e.target)||e.target.closest('#kkfl-import,#kkfl-export'))) menu(false);
   });
@@ -1296,7 +1342,7 @@ function createUI() {
   byId('kkfl-fallback-enabled').addEventListener('change', e => {
     const item = settings.entries.find(entry => entry.id === settings.activeId);
     if (!item) return;
-    item.fallback = { enabled: e.target.checked, ids: readFallback(item.fallback)?.ids || [] };
+    item.fallback = { enabled: e.target.checked, ids: pairing(item)?.ids || [] };
     save();
     renderFallback();
     apply().catch(error => info(error.message, true));
@@ -1399,6 +1445,7 @@ async function boot() {
   for (const [k,v] of Object.entries(DEFAULTS)) if (!(k in settings)) settings[k]=structuredClone(v);
   if(!Array.isArray(settings.entries))settings.entries=[];
   pruneFallbacks(settings.entries);
+  settings.followIds = fallbackFor({enabled:true, ids:settings.followIds}, '', new Set(settings.entries.map(e=>e.id)))?.ids || [];
   if(!['chat','global','all'].includes(settings.scope))settings.scope='chat';
   if(!['off','chat','global'].includes(settings.weightScope)) settings.weightScope='off';
   if(!['stroke','native'].includes(settings.previewBoldMode))settings.previewBoldMode='stroke';
