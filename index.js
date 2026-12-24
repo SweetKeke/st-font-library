@@ -398,18 +398,18 @@ function injectCSS(family) {
     if (alpha < 100) weightRules.push(`-webkit-text-fill-color: color-mix(in srgb, currentColor ${alpha}%, transparent);`);
     rules += `\n${weightTargets.join(', ')} { ${weightRules.join(' ')} }`;
   }
-  // Keep theme button fonts from replacing Font Awesome glyphs.
-  // Only the pseudo-element gets the icon font, never the caption.
+  // A button may inherit a forced text face from the theme. Supply a
+  // low-priority glyph default so explicit themed captions still win.
   rules += `
-    :is(.fa-solid, .fas, .fa:not(.far, .fab, .fa-brands, .fa-regular, .fa-light, .fa-thin, .fa-duotone))::before {
-      font-family: var(--fa-style-family-classic, "Font Awesome 6 Free") !important;
-      font-weight: 900 !important;
-      font-style: normal !important;
-    }
-    :is(.fa-brands, .fab)::before {
-      font-family: var(--fa-style-family-brands, "Font Awesome 6 Brands") !important;
-      font-weight: 400 !important;
-      font-style: normal !important;
+    @layer kkfl-icon-defaults {
+      :where(button:is(.fa-solid, .fas, .fa:not(.far, .fab, .fa-brands, .fa-regular, .fa-light, .fa-thin, .fa-duotone)))::before {
+        font-family: var(--fa-style-family-classic, "Font Awesome 6 Free");
+        font-weight: 900;
+      }
+      :where(button:is(.fa-brands, .fab))::before {
+        font-family: var(--fa-style-family-brands, "Font Awesome 6 Brands");
+        font-weight: 400;
+      }
     }`;
   // The panel inherits stroke/fill from <body> in global mode; keep its own text crisp.
   rules += `\n#${PANEL_ID} { -webkit-text-stroke-width: 0; -webkit-text-fill-color: currentColor; }`;
