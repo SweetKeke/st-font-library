@@ -1,7 +1,7 @@
 // Per-primary, ordered, non-recursive font fallbacks. Missing is not a reset.
 export function readFallback(value) {
   if (!value || typeof value !== 'object' || typeof value.enabled !== 'boolean' || !Array.isArray(value.ids)) return undefined;
-  return { enabled: value.enabled, ids: [...new Set(value.ids.filter(id => typeof id === 'string' && id))] };
+  return { ...(value.fixed === false ? {fixed:false} : {}), enabled: value.enabled, ids: [...new Set(value.ids.filter(id => typeof id === 'string' && id))] };
 }
 
 export function fallbackFor(value, ownerId, validIds, remap) {
@@ -9,7 +9,7 @@ export function fallbackFor(value, ownerId, validIds, remap) {
   if (!fallback) return undefined;
   const ids = fallback.ids.map(id => remap ? remap.get(id) : id)
     .filter(id => id && id !== ownerId && validIds.has(id));
-  return { enabled: fallback.enabled, ids: [...new Set(ids)] };
+  return { ...fallback, ids: [...new Set(ids)] };
 }
 
 export function pruneFallbacks(entries) {

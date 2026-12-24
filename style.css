@@ -134,8 +134,12 @@
 #kk-font-library-panel #kkfl-fallback label{display:flex;align-items:center;gap:10px;margin:0;cursor:pointer;min-height:44px;flex:none}
 #kk-font-library-panel #kkfl-choose-backup{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0;flex:1;min-height:44px}
 #kkfl-fallback:not(:has(input:checked)) #kkfl-count{opacity:.56}
-#kk-font-library-panel .kf-tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:color-mix(in srgb,currentColor 5%,transparent);border-radius:10px;padding:3px;margin:12px 0 2px}
-#kk-font-library-panel .kf-tabs button{border-radius:8px;font-size:.94em}
+#kk-font-library-panel .kf-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:color-mix(in srgb,currentColor 4%,transparent);border-radius:8px;padding:2px;margin:12px 0 2px}
+#kk-font-library-panel .kf-tabs button{border-radius:6px;font-size:.94em;min-height:30px;padding:2px 6px}
+#kk-font-library-panel .kf-tabs button[aria-pressed=false]{background:transparent!important;box-shadow:none!important}
+#kkfl-binding{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
+#kkfl-binding #kkfl-owner{margin:0}
+#kkfl-binding label{display:flex;align-items:center;gap:6px;flex:none;font-size:.85em;cursor:pointer;min-height:36px}
 #kk-font-library-panel .kf-tabs button[aria-pressed=true]{background:color-mix(in srgb,var(--kf-accent) 18%,transparent);font-weight:600}
 #kkfl-owner,#kkfl-selected{font-size:.85em;opacity:.8;margin-top:10px;overflow-wrap:anywhere}
 #kkfl-selected{display:flex;justify-content:space-between;align-items:center;margin:8px 0 2px;font-weight:600}
@@ -166,7 +170,8 @@
   #kk-font-library-panel .kkfl-content .kf-grip {touch-action:none;width:36px}
   #kk-font-library-panel .kf-weight button {width:37px;min-height:36px}
   #kk-font-library-panel .kf-weight #kkfl-weight-label{height:36px;font-size:max(16px,1em)}
-  #kk-font-library-panel :is(.kf-tabs,.kkfl-pagination,.kkfl-actions,#kkfl-fallback-list,.kkfl-form) button{min-height:40px;min-width:36px}
+  #kk-font-library-panel :is(.kkfl-pagination,.kkfl-actions,#kkfl-fallback-list,.kkfl-form) button{min-height:40px;min-width:36px}
+  #kk-font-library-panel .kf-tabs button{min-height:34px}
   #kk-font-library-panel #kkfl-fallback-list button{margin:0}
   #kk-font-library-panel .kf-preview{padding:12px 30px 12px 12px;margin:9px 0 4px}
   #kk-font-library-panel .kkfl-pagination{display:grid;grid-template-columns:auto auto auto 1fr auto auto auto;gap:3px;align-items:center}

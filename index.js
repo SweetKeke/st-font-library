@@ -2,7 +2,7 @@
 import { fallbackFor, pruneFallbacks, readFallback } from './fallback.js';
 const EXT_KEY = 'kk_font_library_v1';
 // Keep in sync with manifest.json.
-const VERSION = '2.1.0';
+const VERSION = '2.1.1';
 const DB_NAME = 'kk-st-font-library';
 const STORE = 'fonts';
 const STYLE_ID = 'kk-font-library-applied';
@@ -591,10 +591,13 @@ function openLibrary(backup) {
   showView('library');
 }
 // Untouched fonts inherit live defaults. Editing a pairing keeps it local.
+function isBound(item) {
+  return !!item?.fallback && item.fallback.fixed !== false;
+}
 function pairing(item) {
   if (!item) return;
   const local = readFallback(item.fallback);
-  if (local) return local;
+  if (local && (isBound(item) || item.id === settings.activeId)) return local;
   const ids = settings.followIds.filter(id => id !== item.id);
   return ids.length ? {enabled: true, ids} : undefined;
 }
@@ -608,9 +611,13 @@ function orderFollowing(ids) {
   settings.followIds = settings.followIds.map(id => visible.has(id) ? ordered[i++] : id);
 }
 function saveBackup(item,ids){
-  if (pairing(item)?.ids.length === ids.length) orderFollowing(ids);
+  if (!isBound(item)) {
+    const removed = new Set(pairing(item)?.ids.filter(id => !ids.includes(id)));
+    settings.followIds = settings.followIds.filter(id => !removed.has(id));
+    orderFollowing(ids);
+  }
   const enabled=item.fallback?.enabled ?? true;
-  item.fallback={enabled,ids};
+  item.fallback={fixed:isBound(item),enabled,ids};
   save();
   renderList();
   if(enabled) apply().catch(e=>info(e.message,true));
@@ -648,8 +655,18 @@ function renderFallback() {
   if(!backupMode || !item) return;
   const selected = byId('kkfl-selected');
   selected.textContent = '已选 · ' + ids.length;
-  if (ids.length) selected.append(makeEl('span', '', '跟随切换'));
-  byId('kkfl-follow-help').hidden = !ids.length;
+  const bound = isBound(item);
+  const bind = byId('kkfl-bind');
+  bind.checked = bound;
+  bind.onchange = () => {
+    if (bind.checked) item.fallback = {fixed:true, enabled:toggle.checked, ids:[...ids]};
+    else item.fallback = {fixed:false, enabled:true, ids:settings.followIds.filter(id => id !== item.id)};
+    save();
+    renderList();
+    apply().catch(e=>info(e.message,true));
+  };
+  if (ids.length && !bound) selected.append(makeEl('span', '', '跟随切换'));
+  byId('kkfl-follow-help').hidden = bound || !ids.length;
   byId('kkfl-owner').textContent='当前主字体：'+item.name;
   byId('kkfl-fallback-note').textContent=!settings.enabled?'启用字体覆盖后生效。':!ids.length?'在下方勾选，可多选。':!toggle.checked?'搭配已保留，回到主面板打开补充字体即可生效。':fallbackNote;
   const change = (nextIds, focusIndex) => {
@@ -669,24 +686,27 @@ function renderFallback() {
       change(next,Math.min(index,next.length-1));
       if(!next.length) byId('kkfl-search')?.focus();
     };
-    const follow = makeEl('label');
-    follow.className = 'kf-follow';
-    const input = makeEl('input', '', null, {
-      type: 'checkbox', role: 'switch', 'aria-label': entry.name + ' 跟随切换',
-      'aria-describedby': 'kkfl-follow-help'
-    });
-    input.className = 'kf-switch';
-    input.checked = settings.followIds.includes(id);
-    input.onchange = () => {
-      // Changing the default must not remove the font being used right now.
-      item.fallback ??= config;
-      if (input.checked) settings.followIds.push(id);
-      else settings.followIds = settings.followIds.filter(value => value !== id);
-      orderFollowing(ids);
-      save();
-    };
-    follow.append(input);
-    line.append(follow, remove);
+    if (!bound) {
+      const follow = makeEl('label');
+      follow.className = 'kf-follow';
+      const input = makeEl('input', '', null, {
+        type: 'checkbox', role: 'switch', 'aria-label': entry.name + ' 跟随切换',
+        'aria-describedby': 'kkfl-follow-help'
+      });
+      input.className = 'kf-switch';
+      input.checked = settings.followIds.includes(id);
+      input.onchange = () => {
+        // Changing the default must not remove the font being used right now.
+        item.fallback ??= {...config, fixed:false};
+        if (input.checked) settings.followIds.push(id);
+        else settings.followIds = settings.followIds.filter(value => value !== id);
+        orderFollowing(ids);
+        save();
+      };
+      follow.append(input);
+      line.append(follow);
+    }
+    line.append(remove);
     list.append(line);
   }
 }
@@ -780,7 +800,7 @@ function renderList() {
   byId('kkfl-primary').setAttribute('aria-pressed',String(!backupMode));
   byId('kkfl-secondary').setAttribute('aria-pressed',String(backupMode));
   byId('kkfl-secondary').disabled=!owner;
-  byId('kkfl-owner').hidden=!backupMode;
+  byId('kkfl-binding').hidden=!backupMode;
   byId('kkfl-add').textContent=backupMode?'完成':'＋ 添加';
   const selected=pairing(owner)?.ids || [];
   const query=byId('kkfl-search').value.trim().toLowerCase();
@@ -810,6 +830,9 @@ function renderList() {
       row.append(pick);list.append(row);return;
     }
     pick.onclick=()=>{
+      if (entry.id !== settings.activeId && entry.fallback?.fixed === false) {
+        entry.fallback = {fixed:false, enabled:true, ids:settings.followIds.filter(id => id !== entry.id)};
+      }
       settings.activeId=entry.id; settings.enabled=true;
       save(); showView('main'); renderList();
       apply().catch(e=>info(e.message,true));
@@ -1137,7 +1160,9 @@ function createUI() {
         <button type="button" id="kkfl-primary">主字体</button>
         <button type="button" id="kkfl-secondary">补充字体</button>
       </div>
-      <div id="kkfl-owner"></div>
+      <div id="kkfl-binding"><span id="kkfl-owner"></span>
+        <label>独立绑定<input id="kkfl-bind" type="checkbox" role="switch" class="kf-switch"></label>
+      </div>
       <input type="search" id="kkfl-search" placeholder="搜索名称、字体名或文件名" aria-label="搜索字体">
       <div id="kkfl-fallback-body" hidden>
         <div id="kkfl-selected"></div><ol id="kkfl-fallback-list"></ol>
@@ -1342,7 +1367,7 @@ function createUI() {
   byId('kkfl-fallback-enabled').addEventListener('change', e => {
     const item = settings.entries.find(entry => entry.id === settings.activeId);
     if (!item) return;
-    item.fallback = { enabled: e.target.checked, ids: pairing(item)?.ids || [] };
+    item.fallback = { fixed:isBound(item), enabled: e.target.checked, ids: pairing(item)?.ids || [] };
     save();
     renderFallback();
     apply().catch(error => info(error.message, true));
